@@ -628,7 +628,7 @@ async function loadTopupRequests() {
     if (!sb || !box) return;
     box.innerHTML = '<p class="text-sm text-slate-400">กำลังโหลดคำขอเติมเงิน...</p>';
     const { data, error } = await sb.from('topup_requests')
-        .select('id,user_id,amount,method,reference,status,created_at,reviewed_at,profiles(email)')
+        .select('id,user_id,amount,method,reference,status,created_at,reviewed_at,customer:profiles!topup_requests_user_id_fkey(email)')
         .order('created_at', { ascending: false }).limit(100);
     if (error) {
         box.innerHTML = '<p class="text-sm text-rose-300">โหลดรายการไม่สำเร็จ: ' + escapeAdminText(error.message) + '</p>';
@@ -640,7 +640,7 @@ async function loadTopupRequests() {
     }
     box.innerHTML = data.map(r => {
         const status = r.status === 'pending' ? 'รอตรวจสอบ' : r.status === 'approved' ? 'อนุมัติแล้ว' : 'ปฏิเสธ';
-        const email = r.profiles?.email || r.user_id;
+        const email = r.customer?.email || r.user_id;
         const created = new Date(r.created_at).toLocaleString('th-TH');
         const actions = r.status === 'pending' ? `
           <div class="flex gap-2 mt-3">
