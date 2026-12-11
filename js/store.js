@@ -66,32 +66,7 @@ async function fetchSupabaseProfile(userId, email = '') {
     }
 }
 
-async function syncProfileToSupabase(profileData) {
-    const sb = getSupabaseClient();
-    if (!sb || !profileData || !profileData.id) return false;
-    try {
-        const payload = {
-            id: profileData.id,
-            email: profileData.email || null,
-            balance: Number(profileData.balance ?? 0),
-            plan: profileData.plan ?? null,
-            suspended: Boolean(profileData.suspended),
-            full_name: profileData.fullName || profileData.full_name || 'Facebook User',
-            updated_at: new Date().toISOString()
-        };
 
-        if (profileData.signup_ip) payload.signup_ip = profileData.signup_ip;
-        if (profileData.device_id) payload.device_id = profileData.device_id;
-
-        const { error } = await sb
-            .from('profiles')
-            .upsert(payload, { onConflict: 'id' });
-
-        return !error;
-    } catch (_) {
-        return false;
-    }
-}
 
 function buildUserObjectFromSupabase(supaUser, existingProfile = null) {
     if (!supaUser) return null;
@@ -376,7 +351,7 @@ async function deletePromoCodeFromSupabase(code) {
 
 /**
  * ซื้อแพ็กเกจ: หักเครดิต + อัปเดต plan ลง Supabase จริง
- * ใช้ RPC purchase_package ถ้ามี ไม่งั้น fallback อัปเดต profiles โดยตรง
+ * ใช้ RPC purchase_package เท่านั้น เพื่อป้องกันการแก้ยอดจากฝั่งเบราว์เซอร์
  */
 async function purchasePackage(planName, price, carrier = '') {
     const activeUser = getCurrentUser();
@@ -430,72 +405,10 @@ async function purchasePackage(planName, price, carrier = '') {
         }
     }
 
-    // --- fallback: อ่านยอดจาก DB แล้วอัปเดต ---
-    let currentBal = Number(activeUser.balance || 0);
-    if (sb && activeUser.id) {
-        try {
-            const { data: row } = await sb
-                .from('profiles')
-                .select('balance, plan')
-                .eq('id', activeUser.id)
-                .maybeSingle();
-            if (row && row.balance != null) {
-                currentBal = Number(row.balance);
-            }
-        } catch (_) {}
-    }
-
-    if (currentBal < cost) {
-        return { ok: false, message: 'ยอดเงินไม่เพียงพอ กรุณาเติมเงินก่อนทำรายการ', balance: currentBal };
-    }
-
-    const newBal = currentBal - cost;
-    let newPlan = planName;
-    if (carrier) {
-        newPlan = planName + ' (' + String(carrier).split(' — ')[0] + ')';
-    }
-
-    if (sb && activeUser.id) {
-        try {
-            const { data: updated, error } = await sb
-                .from('profiles')
-                .update({
-                    balance: newBal,
-                    plan: newPlan,
-                    updated_at: new Date().toISOString()
-                })
-                .eq('id', activeUser.id)
-                .select('balance, plan')
-                .maybeSingle();
-
-            if (error) {
-                return { ok: false, message: 'บันทึกยอดลงฐานข้อมูลไม่สำเร็จ: ' + (error.message || '') };
-            }
-
-            if (updated && updated.balance != null) {
-                activeUser.balance = Number(updated.balance);
-                activeUser.plan = updated.plan || newPlan;
-            } else {
-                activeUser.balance = newBal;
-                activeUser.plan = newPlan;
-            }
-        } catch (e) {
-            return { ok: false, message: 'เกิดข้อผิดพลาดขณะบันทึก: ' + (e?.message || '') };
-        }
-    } else {
-        activeUser.balance = newBal;
-        activeUser.plan = newPlan;
-    }
-
-    activeUser.carrierPromo = carrier || activeUser.carrierPromo || '';
-    saveUserSession(activeUser);
-    addHistoryItem('ซื้อแพ็กเกจ ' + planName + (carrier ? ' [' + carrier + ']' : ''), -cost, activeUser.email);
-
     return {
-        ok: true,
-        newBalance: Number(activeUser.balance),
-        plan: activeUser.plan,
-        source: sb ? 'direct' : 'local'
+        ok: false,
+        message: 'ระบบหักเครดิตบนเซิร์ฟเวอร์ยังไม่พร้อม กรุณาติดต่อผู้ดูแลระบบ (ต้องติดตั้ง RPC purchase_package)',
+        source: 'unavailable'
     };
 }
 
@@ -529,7 +442,6 @@ async function redeemPromoCodeUnified(rawCodeInput, currentUserObj = null) {
 
                 activeUser.balance = updatedBalance;
                 saveUserSession(activeUser);
-                await syncProfileToSupabase(activeUser);
                 addHistoryItem('ใช้โค้ดโปรโมชั่น ' + rawCode + (data.note ? ' (' + data.note + ')' : ''), creditAmt, userEmail);
                 await fetchPromoCodesFromSupabase();
                 return {
@@ -543,53 +455,9 @@ async function redeemPromoCodeUnified(rawCodeInput, currentUserObj = null) {
         } catch (_) {}
     }
 
-    const codes = getPromoCodesDB();
-    const idx = codes.findIndex(c => String(c.code || '').toUpperCase() === rawCode);
-    if (idx === -1) {
-        return { ok: false, message: 'ไม่พบโค้ด "' + rawCode + '" ในระบบ หรือโค้ดไม่ถูกต้อง' };
-    }
-    const promo = codes[idx];
-    if (promo.disabled) {
-        return { ok: false, message: 'โค้ดนี้ถูกปิดการใช้งานโดยผู้ดูแลระบบแล้ว' };
-    }
-    if (promo.expiresAt && new Date(promo.expiresAt) < new Date()) {
-        return { ok: false, message: 'โค้ด "' + rawCode + '" หมดอายุแล้ว' };
-    }
-    const usedBy = Array.isArray(promo.usedBy) ? promo.usedBy : [];
-    const maxUses = Number(promo.maxUses) || 1;
-    if (usedBy.length >= maxUses) {
-        return { ok: false, message: 'โค้ด "' + rawCode + '" ถูกใช้ครบจำนวนสิทธิ์แล้ว' };
-    }
-    if (usedBy.some(e => String(e).toLowerCase() === userEmail)) {
-        return { ok: false, message: 'บัญชีของคุณเคยใช้โค้ด "' + rawCode + '" ไปแล้ว' };
-    }
-    if (promo.targetEmail && String(promo.targetEmail).trim().toLowerCase() !== userEmail) {
-        return { ok: false, message: 'โค้ดนี้สงวนสิทธิ์เฉพาะลูกค้าที่แอดมินระบุไว้เท่านั้น' };
-    }
-
-    const creditAmt = Number(promo.amount) || 0;
-    if (creditAmt <= 0) {
-        return { ok: false, message: 'มูลค่าเครดิตของโค้ดไม่ถูกต้อง' };
-    }
-
-    usedBy.push(userEmail);
-    promo.usedBy = usedBy;
-    codes[idx] = promo;
-    savePromoCodesDB(codes);
     if (sb) {
-        upsertPromoCodeToSupabase(promo);
+        return { ok: false, message: 'ไม่สามารถตรวจสอบโค้ดกับฐานข้อมูลได้ จึงยังไม่เพิ่มเครดิต กรุณาลองใหม่ภายหลัง' };
     }
 
-    activeUser.balance = (Number(activeUser.balance) || 0) + creditAmt;
-    saveUserSession(activeUser);
-    await syncProfileToSupabase(activeUser);
-    addHistoryItem('ใช้โค้ดโปรโมชั่น ' + rawCode + (promo.note ? ' (' + promo.note + ')' : ''), creditAmt, userEmail);
-
-    return {
-        ok: true,
-        code: rawCode,
-        amount: creditAmt,
-        newBalance: activeUser.balance,
-        source: 'local'
-    };
+    return { ok: false, message: 'ระบบเครดิตต้องเชื่อมต่อฐานข้อมูล Supabase จึงจะใช้โค้ดได้ ขณะนี้ยังไม่เพิ่มเครดิต' };
 }

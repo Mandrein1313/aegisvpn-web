@@ -318,3 +318,171 @@ $$;
 
 grant execute on function public.redeem_promo_code(text, text) to authenticated;
 grant execute on function public.purchase_package(numeric, text, text) to authenticated;
+
+
+-- ==========================================================
+-- Secure top-up requests: submitting a slip/reference NEVER credits a wallet.
+-- Only an authenticated Supabase admin can approve a request.
+-- ==========================================================
+create table if not exists public.topup_requests (
+  id bigserial primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  amount numeric(10,2) not null check (amount >= 10),
+  method text not null check (method in ('truemoney', 'promptpay')),
+  reference text not null,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  reviewed_by uuid references public.profiles(id),
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists topup_requests_user_created_idx
+  on public.topup_requests(user_id, created_at desc);
+
+alter table public.topup_requests enable row level security;
+grant select, insert on public.topup_requests to authenticated;
+revoke update, delete on public.topup_requests from anon, authenticated;
+grant usage, select on sequence public.topup_requests_id_seq to authenticated;
+drop policy if exists "Users view own topup requests or admin" on public.topup_requests;
+create policy "Users view own topup requests or admin"
+  on public.topup_requests for select
+  using (auth.uid() = user_id or public.is_admin());
+drop policy if exists "Users submit own topup requests" on public.topup_requests;
+create policy "Users submit own topup requests"
+  on public.topup_requests for insert
+  with check (auth.uid() = user_id and status = 'pending' and reviewed_by is null and reviewed_at is null);
+
+create or replace function public.submit_topup_request(
+  p_amount numeric,
+  p_method text,
+  p_reference text
+) returns jsonb
+language plpgsql security definer set search_path = public
+as $$
+declare v_uid uuid := auth.uid(); v_id bigint;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'message', 'กรุณาเข้าสู่ระบบใหม่');
+  end if;
+  if p_amount is null or p_amount < 10 or p_amount > 100000 or p_amount <> trunc(p_amount) then
+    return jsonb_build_object('ok', false, 'message', 'จำนวนเงินไม่ถูกต้อง');
+  end if;
+  if p_method not in ('truemoney', 'promptpay') or length(trim(coalesce(p_reference, ''))) < 6 then
+    return jsonb_build_object('ok', false, 'message', 'ข้อมูลการชำระเงินไม่ครบถ้วน');
+  end if;
+  insert into public.topup_requests(user_id, amount, method, reference)
+  values (v_uid, p_amount, p_method, trim(p_reference)) returning id into v_id;
+  return jsonb_build_object('ok', true, 'request_id', v_id, 'status', 'pending');
+end;
+$$;
+
+create or replace function public.review_topup_request(p_request_id bigint, p_approve boolean)
+returns jsonb
+language plpgsql security definer set search_path = public
+as $$
+declare v_uid uuid := auth.uid(); v_req public.topup_requests%rowtype; v_balance numeric(10,2);
+begin
+  if v_uid is null or not public.is_admin() then
+    return jsonb_build_object('ok', false, 'message', 'ไม่มีสิทธิ์ผู้ดูแลระบบ');
+  end if;
+  select * into v_req from public.topup_requests where id = p_request_id for update;
+  if not found then return jsonb_build_object('ok', false, 'message', 'ไม่พบคำขอ'); end if;
+  if v_req.status <> 'pending' then
+    return jsonb_build_object('ok', false, 'message', 'คำขอนี้ถูกตรวจสอบไปแล้ว');
+  end if;
+  if p_approve then
+    update public.profiles set balance = balance + v_req.amount, updated_at = now()
+      where id = v_req.user_id returning balance into v_balance;
+    if not found then return jsonb_build_object('ok', false, 'message', 'ไม่พบโปรไฟล์ลูกค้า'); end if;
+    update public.topup_requests set status = 'approved', reviewed_by = v_uid, reviewed_at = now()
+      where id = p_request_id;
+    return jsonb_build_object('ok', true, 'status', 'approved', 'new_balance', v_balance);
+  else
+    update public.topup_requests set status = 'rejected', reviewed_by = v_uid, reviewed_at = now()
+      where id = p_request_id;
+    return jsonb_build_object('ok', true, 'status', 'rejected');
+  end if;
+end;
+$$;
+
+grant execute on function public.submit_topup_request(numeric, text, text) to authenticated;
+grant execute on function public.review_topup_request(bigint, boolean) to authenticated;
+
+
+-- Wallet protection: browser clients may edit profile metadata, never balance/role/plan.
+revoke update on public.profiles from anon, authenticated;
+grant update (full_name, signup_ip, device_id, updated_at) on public.profiles to authenticated;
+grant insert (id, email, full_name, updated_at) on public.profiles to authenticated;
+
+-- Signup bonus is granted only by this transactional server-side function.
+create or replace function public.claim_signup_bonus(p_ip text, p_device_id text)
+returns jsonb
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_email text;
+  v_bonus numeric(10,2) := 0;
+  v_balance numeric(10,2);
+  v_exists boolean;
+begin
+  if v_uid is null then return jsonb_build_object('granted', false, 'amount', 0, 'balance', 0); end if;
+  select email into v_email from public.profiles where id = v_uid;
+  if not found then return jsonb_build_object('granted', false, 'amount', 0, 'balance', 0); end if;
+
+  perform 1 from public.signup_bonus_logs where user_id = v_uid;
+  if found then
+    select balance into v_balance from public.profiles where id = v_uid;
+    return jsonb_build_object('granted', false, 'amount', 0, 'balance', v_balance);
+  end if;
+
+  select exists (
+    select 1 from public.signup_bonus_logs
+    where bonus_amount > 0 and (
+      (nullif(p_ip, 'unknown') is not null and ip_address = p_ip)
+      or (nullif(p_device_id, '') is not null and device_id = p_device_id)
+    )
+  ) into v_exists;
+  if not v_exists then v_bonus := 20; end if;
+
+  insert into public.signup_bonus_logs(user_id, email, ip_address, device_id, bonus_amount)
+  values (v_uid, lower(v_email), p_ip, p_device_id, v_bonus)
+  on conflict (user_id) do nothing;
+  if not found then
+    select balance into v_balance from public.profiles where id = v_uid;
+    return jsonb_build_object('granted', false, 'amount', 0, 'balance', v_balance);
+  end if;
+
+  update public.profiles
+    set balance = balance + v_bonus,
+        signup_ip = p_ip,
+        device_id = p_device_id,
+        updated_at = now()
+    where id = v_uid returning balance into v_balance;
+  return jsonb_build_object('granted', v_bonus > 0, 'amount', v_bonus, 'balance', v_balance);
+end;
+$$;
+
+grant execute on function public.claim_signup_bonus(text, text) to authenticated;
+
+
+revoke insert on public.signup_bonus_logs from anon, authenticated;
+
+create or replace function public.admin_adjust_credit(p_user_id uuid, p_amount numeric, p_note text default 'admin adjustment')
+returns jsonb
+language plpgsql security definer set search_path = public
+as $$
+declare v_balance numeric(10,2);
+begin
+  if auth.uid() is null or not public.is_admin() then
+    return jsonb_build_object('ok', false, 'message', 'ไม่มีสิทธิ์ผู้ดูแลระบบใน Supabase');
+  end if;
+  if p_amount is null or p_amount <= 0 or p_amount > 100000 then
+    return jsonb_build_object('ok', false, 'message', 'จำนวนเครดิตไม่ถูกต้อง');
+  end if;
+  update public.profiles set balance = balance + p_amount, updated_at = now()
+    where id = p_user_id returning balance into v_balance;
+  if not found then return jsonb_build_object('ok', false, 'message', 'ไม่พบโปรไฟล์ลูกค้า'); end if;
+  return jsonb_build_object('ok', true, 'new_balance', v_balance);
+end;
+$$;
+grant execute on function public.admin_adjust_credit(uuid, numeric, text) to authenticated;

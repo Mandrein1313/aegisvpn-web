@@ -287,18 +287,33 @@ function renderAdminUsers() {
     }
 }
 
-function adminAddCredit(userIndex, amount) {
+async function adminAddCredit(userIndex, amount) {
     const users = getUsersDB();
-    if (!users[userIndex]) return;
-    users[userIndex].balance = (users[userIndex].balance || 0) + amount;
-    saveUsersDB(users);
-    addHistoryItem('Admin เติมเครดิตให้ ' + users[userIndex].email, amount, users[userIndex].email);
-    const current = getCurrentUser();
-    if (current && current.email === users[userIndex].email) {
-        saveUserSession(users[userIndex]);
+    const target = users[userIndex];
+    if (!target) return;
+    const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
+    if (!sb || !target.id) {
+        return alert('ไม่สามารถเติมเครดิตได้: บัญชีนี้ไม่มี Supabase Auth ID');
     }
-    if (window.playUiSound) playUiSound('success');
-    renderAdminUsers();
+    try {
+        const { data, error } = await sb.rpc('admin_adjust_credit', {
+            p_user_id: target.id,
+            p_amount: Number(amount),
+            p_note: 'admin manual credit'
+        });
+        if (error) throw error;
+        if (!data?.ok) throw new Error(data?.message || 'ไม่ได้รับอนุญาต');
+        target.balance = Number(data.new_balance);
+        users[userIndex] = target;
+        saveUsersDB(users);
+        const current = getCurrentUser();
+        if (current && current.id === target.id) saveUserSession({ ...current, balance: target.balance });
+        addHistoryItem('Admin เติมเครดิตให้ ' + target.email, amount, target.email);
+        if (window.playUiSound) playUiSound('success');
+        renderAdminUsers();
+    } catch (err) {
+        alert('เติมเครดิตไม่สำเร็จ: ' + (err?.message || 'ต้องเข้าสู่ระบบ Supabase ด้วยบัญชีที่มี role=admin'));
+    }
 }
 
 function adminChangePlan(userIndex, newPlan) {

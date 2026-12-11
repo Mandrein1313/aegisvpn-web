@@ -46,7 +46,7 @@
             <div class="flex items-start justify-between gap-3">
                 <div>
                     <h1 id="payMethodHeading" class="text-xl sm:text-2xl font-bold text-white">เติมเงิน TrueMoney Wallet</h1>
-                    <p id="payMethodSub" class="text-xs sm:text-sm text-slate-400 mt-0.5">เติมเงินง่าย ได้เครดิตทันที 24 ชม.</p>
+                    <p id="payMethodSub" class="text-xs sm:text-sm text-slate-400 mt-0.5">ส่งคำขอเติมเงินเพื่อให้ผู้ดูแลตรวจสอบ</p>
                 </div>
                 <div id="tmBrandBadge" class="bg-white text-slate-900 px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow shrink-0">
                     <span class="w-5 h-5 rounded bg-gradient-to-tr from-red-600 to-orange-500 text-white font-bold text-xs flex items-center justify-center">W</span>
@@ -122,12 +122,12 @@
             <!-- Confirm Button -->
             <button type="button" id="btnSubmitTopup" onclick="submitTopup()"
                 class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white font-bold text-sm sm:text-base shadow-lg shadow-orange-500/25 transition active:scale-[0.99]">
-                ยืนยันการเติมเงิน
+                ส่งคำขอเติมเงินเพื่อตรวจสอบ
             </button>
 
             <!-- Helper Note -->
             <p id="topupHelperNote" class="text-[11px] sm:text-xs text-slate-400 leading-relaxed">
-                ข้อแนะนำ: เมื่อโอนเงินเสร็จแล้ว กรุณานำเลขที่อ้างอิงหรือสลิปมากรอกเพื่อยืนยัน ยอดเงินจะเข้าทันที
+                ข้อแนะนำ: เมื่อโอนเงินเสร็จแล้ว กรุณานำเลขที่อ้างอิงหรือสลิปมากรอกเพื่อยืนยัน เครดิตจะเพิ่มหลังตรวจสอบและอนุมัติการชำระเงินจริงเท่านั้น
             </p>
         </div>
     </main>
@@ -201,22 +201,22 @@
                 tmModes.classList.add('hidden');
                 ppSec.classList.remove('hidden');
                 slipSec.classList.remove('hidden');
-                submitBtn.textContent = 'ยืนยันการเติมเงิน';
+                submitBtn.textContent = 'ส่งคำขอเติมเงินเพื่อตรวจสอบ';
                 submitBtn.className = 'w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-sm sm:text-base shadow-lg shadow-sky-500/25 transition active:scale-[0.99]';
-                helperNote.textContent = 'ข้อแนะนำ: เมื่อโอนเงินเสร็จแล้ว กรุณานำเลขที่อ้างอิงหรือสลิปมากรอกเพื่อยืนยัน ยอดเงินจะเข้าทันที';
+                helperNote.textContent = 'ข้อแนะนำ: เมื่อโอนเงินเสร็จแล้ว กรุณานำเลขที่อ้างอิงหรือสลิปมากรอกเพื่อยืนยัน เครดิตจะเพิ่มหลังตรวจสอบและอนุมัติการชำระเงินจริงเท่านั้น';
                 refreshQrCode();
             } else {
                 btnTm.className = 'py-3 px-2.5 rounded-2xl text-xs sm:text-sm font-bold bg-[#141a29] text-white border border-orange-500 shadow-[0_0_20px_rgba(249,115,22,0.22)] transition flex items-center justify-center gap-1.5';
                 heading.textContent = 'เติมเงิน TrueMoney Wallet';
-                sub.textContent = 'เติมเงินง่าย ได้เครดิตทันที 24 ชม.';
+                sub.textContent = 'ส่งคำขอเติมเงินเพื่อให้ผู้ดูแลตรวจสอบ';
                 tmBadge.classList.remove('hidden');
                 amountSec.classList.remove('hidden');
                 tmModes.classList.remove('hidden');
                 ppSec.classList.add('hidden');
                 slipSec.classList.remove('hidden');
-                submitBtn.textContent = 'ยืนยันการเติมเงิน';
+                submitBtn.textContent = 'ส่งคำขอเติมเงินเพื่อตรวจสอบ';
                 submitBtn.className = 'w-full py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white font-bold text-sm sm:text-base shadow-lg shadow-orange-500/25 transition active:scale-[0.99]';
-                helperNote.textContent = 'ข้อแนะนำ: เมื่อโอนเงินเสร็จแล้ว กรุณานำเลขที่อ้างอิงหรือสลิปมากรอกเพื่อยืนยัน ยอดเงินจะเข้าทันที';
+                helperNote.textContent = 'ข้อแนะนำ: เมื่อโอนเงินเสร็จแล้ว กรุณานำเลขที่อ้างอิงหรือสลิปมากรอกเพื่อยืนยัน เครดิตจะเพิ่มหลังตรวจสอบและอนุมัติการชำระเงินจริงเท่านั้น';
             }
         }
 
@@ -328,30 +328,45 @@
             showPromoFeedback('ใช้โค้ด ' + res.code + ' สำเร็จ! เพิ่มเครดิต +฿' + Number(res.amount).toFixed(2) + ' เข้าบัญชีเรียบร้อยแล้ว', false);
         }
 
-        function submitTopup() {
-            if (paymentMethod === 'promocode') {
-                return redeemPromoCode();
-            }
-            const amt = parseFloat(document.getElementById('topupAmount').value);
-            if (!amt || amt < 10) return alert('กรุณาระบุจำนวนเงินขั้นต่ำ 10 บาทขึ้นไป');
-            const refInput = document.getElementById('slipRefInput').value.trim();
-            const voucherInput = document.getElementById('tmVoucherUrl').value.trim();
-            let label = '';
+        async function submitTopup() {
+            if (paymentMethod === 'promocode') return redeemPromoCode();
 
-            if (paymentMethod === 'truemoney') {
-                const link = voucherInput || refInput;
-                if (!link) return alert('กรุณาวางลิงก์ซองอั่งเปา TrueMoney ก่อนยืนยัน');
-                label = `เติมเงิน TrueMoney ซองอั่งเปา (${currentRef})`;
-            } else {
-                label = `เติมเงิน QR พร้อมเพย์` + (refInput ? ` [อ้างอิง: ${refInput}]` : '');
+            const amount = Number(document.getElementById('topupAmount').value);
+            if (!Number.isFinite(amount) || amount < 10 || !Number.isInteger(amount)) {
+                return alert('กรุณาระบุจำนวนเงินขั้นต่ำ 10 บาท และเป็นจำนวนเต็ม');
             }
 
-            user.balance = (Number(user.balance) || 0) + amt;
-            saveUserSession(user);
-            addHistoryItem(label, amt);
-            if (window.playUiSound) playUiSound('success');
-            alert('เติมเงินสำเร็จ ฿' + amt.toFixed(2));
-            window.location.href = 'dashboard.html';
+            const reference = (document.getElementById('slipRefInput').value || '').trim();
+            const voucher = (document.getElementById('tmVoucherUrl').value || '').trim();
+            const paymentRef = paymentMethod === 'truemoney' ? (voucher || reference) : reference;
+            if (!paymentRef) return alert('กรุณากรอกเลขอ้างอิงหรือข้อมูลการชำระเงินก่อนส่งคำขอ');
+
+            const sb = getSupabaseClient();
+            const { data: sessionData } = sb ? await sb.auth.getSession() : { data: null };
+            if (!sb || !sessionData?.session?.user) {
+                return alert('ไม่พบเซสชัน Supabase ที่ยืนยันตัวตน กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่');
+            }
+
+            const btn = document.getElementById('btnSubmitTopup');
+            btn.disabled = true;
+            btn.textContent = 'กำลังส่งคำขอตรวจสอบ...';
+            try {
+                const { data, error } = await sb.rpc('submit_topup_request', {
+                    p_amount: amount,
+                    p_method: paymentMethod,
+                    p_reference: paymentRef
+                });
+                if (error) throw error;
+                if (!data?.ok) throw new Error(data?.message || 'ไม่สามารถส่งคำขอได้');
+
+                alert('ส่งคำขอเติมเงินแล้ว เลขที่คำขอ ' + data.request_id + '\nเครดิตจะเพิ่มหลังผู้ดูแลตรวจสอบและอนุมัติการชำระเงินจริงเท่านั้น');
+                window.location.href = 'history.html';
+            } catch (err) {
+                alert('ส่งคำขอไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'));
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'ส่งคำขอเติมเงินเพื่อตรวจสอบ';
+            }
         }
 
         refreshQrCode();

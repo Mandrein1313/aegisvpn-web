@@ -127,119 +127,23 @@ async function claimNewUserFreeCredit(sb, supaUser, currentBalance = 0) {
 
     const ip = await getClientPublicIp();
     const deviceId = getClientDeviceFingerprint();
-    const email = (supaUser.email || '').trim().toLowerCase();
-
     try {
-        // 1) ถ้าเคยมี log ของ user นี้แล้ว = ไม่แจกซ้ำ และไม่แตะยอดใน profiles
-        const { data: userLog, error: userLogErr } = await sb
-            .from('signup_bonus_logs')
-            .select('id, bonus_amount')
-            .eq('user_id', supaUser.id)
-            .limit(1);
-
-        if (userLogErr) {
-            return { granted: false, amount: 0, reason: 'QUERY_ERROR', balance: dbBalance, ip, deviceId };
-        }
-
-        if (userLog && userLog.length > 0) {
-            // สำคัญ: คืนยอดจาก DB ตรง ๆ ไม่เขียนทับ
-            return {
-                granted: false,
-                amount: 0,
-                reason: 'ALREADY_PROCESSED',
-                balance: dbBalance,
-                ip,
-                deviceId
-            };
-        }
-
-        // 2) ตรวจ IP / Device ซ้ำ (เคยได้รับโบนัส > 0 แล้ว)
-        let query = sb
-            .from('signup_bonus_logs')
-            .select('id')
-            .gt('bonus_amount', 0)
-            .limit(1);
-
-        if (ip && ip !== 'unknown') {
-            query = query.or(`ip_address.eq.${ip},device_id.eq.${deviceId}`);
-        } else {
-            query = query.eq('device_id', deviceId);
-        }
-
-        const { data: duplicateLogs } = await query;
-        const isDuplicate = Boolean(duplicateLogs && duplicateLogs.length > 0);
-        const bonusToGive = isDuplicate ? 0 : FREE_SIGNUP_CREDIT;
-
-        // บันทึก log เสมอ (แม้โบนัส 0) เพื่อไม่ให้ลองซ้ำทุกครั้งที่ login
-        const { error: insertLogErr } = await sb.from('signup_bonus_logs').insert({
-            user_id: supaUser.id,
-            email,
-            ip_address: ip,
-            device_id: deviceId,
-            bonus_amount: bonusToGive
+        const { data, error } = await sb.rpc('claim_signup_bonus', {
+            p_ip: ip || 'unknown',
+            p_device_id: deviceId || ''
         });
-
-        // ถ้า insert ซ้ำ (unique user_id) = มีคนอื่น/รอบก่อนทำไปแล้ว → ใช้ยอด DB
-        if (insertLogErr) {
-            const latest = await getProfileBalanceFromDb(sb, supaUser.id, dbBalance);
-            return {
-                granted: false,
-                amount: 0,
-                reason: 'LOG_EXISTS',
-                balance: latest,
-                ip,
-                deviceId
-            };
+        if (error || !data) {
+            return { granted: false, amount: 0, balance: dbBalance, ip, deviceId };
         }
-
-        // 3) แจกโบนัสเฉพาะกรณีที่ได้จริง — ใช้ increment บน DB เท่านั้น
-        let updatedBalance = dbBalance;
-        if (bonusToGive > 0) {
-            const { data: afterUpdate, error: updErr } = await sb
-                .from('profiles')
-                .update({
-                    balance: dbBalance + bonusToGive,
-                    signup_ip: ip,
-                    device_id: deviceId,
-                    updated_at: new Date().toISOString()
-                })
-                .eq('id', supaUser.id)
-                .select('balance')
-                .maybeSingle();
-
-            if (!updErr && afterUpdate && afterUpdate.balance != null) {
-                updatedBalance = Number(afterUpdate.balance);
-            } else {
-                // fallback upsert เฉพาะตอนยังไม่มีแถว
-                await sb.from('profiles').upsert({
-                    id: supaUser.id,
-                    email,
-                    balance: dbBalance + bonusToGive,
-                    signup_ip: ip,
-                    device_id: deviceId,
-                    updated_at: new Date().toISOString()
-                }, { onConflict: 'id' });
-                updatedBalance = dbBalance + bonusToGive;
-            }
-        } else {
-            // ไม่ได้โบนัส แต่บันทึก ip/device ไว้ได้
-            await sb.from('profiles').update({
-                signup_ip: ip,
-                device_id: deviceId,
-                updated_at: new Date().toISOString()
-            }).eq('id', supaUser.id);
-        }
-
         return {
-            granted: bonusToGive > 0,
-            amount: bonusToGive,
-            reason: bonusToGive > 0 ? 'GRANTED' : 'DUPLICATE_IP_OR_DEVICE',
-            balance: updatedBalance,
+            granted: Boolean(data.granted),
+            amount: Number(data.amount || 0),
+            balance: Number(data.balance ?? dbBalance),
             ip,
             deviceId
         };
     } catch (_) {
-        return { granted: false, amount: 0, reason: 'ERROR', balance: dbBalance, ip, deviceId };
+        return { granted: false, amount: 0, balance: dbBalance, ip, deviceId };
     }
 }
 
