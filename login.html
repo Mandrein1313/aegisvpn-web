@@ -31,15 +31,28 @@
         <div class="text-center mb-6">
             <h1 class="text-2xl font-bold text-white">เข้าสู่ระบบ SecureVPN</h1>
             <p class="text-xs text-slate-400 mt-1.5">
-                กรอก <span class="text-sky-300 font-semibold">อีเมล</span> เพื่อเข้าใช้งานหรือสมัครบัญชีใหม่
+                ตั้งชื่อของคุณและกรอก <span class="text-sky-300 font-semibold">อีเมล</span> เพื่อรับรหัสตัวเลขยืนยันเข้าใช้งาน
             </p>
         </div>
 
         <!-- Alert Box -->
         <div id="authAlert" class="hidden mb-4 p-3.5 rounded-xl text-sm border"></div>
 
-        <!-- Email Login / Signup Form -->
-        <form id="emailLoginForm" onsubmit="handleEmailLoginSubmit(event)" class="space-y-4">
+        <!-- Step 1: กรอกชื่อและอีเมลเพื่อรับรหัส -->
+        <form id="requestOtpForm" onsubmit="handleRequestOtp(event)" class="space-y-4">
+            <div>
+                <label for="displayName" class="block text-xs font-medium text-slate-300 mb-1.5">ชื่อผู้ใช้ (ตั้งชื่อเองได้เลย)</label>
+                <input
+                    id="displayName"
+                    name="displayName"
+                    type="text"
+                    required
+                    maxlength="40"
+                    placeholder="เช่น ต่อ หรือ ชื่อเล่นของคุณ"
+                    class="w-full px-4 py-3 rounded-xl bg-[#070d1c] border border-slate-700/80 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 transition"
+                >
+            </div>
+
             <div>
                 <label for="loginEmail" class="block text-xs font-medium text-slate-300 mb-1.5">อีเมล</label>
                 <input
@@ -53,41 +66,50 @@
                 >
             </div>
 
+            <button
+                type="submit"
+                id="sendOtpBtn"
+                class="w-full py-3.5 px-4 rounded-full bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm sm:text-base flex items-center justify-center gap-2 shadow-lg shadow-blue-600/25 transition active:scale-[0.99]">
+                <span>ส่งรหัสยืนยันไปที่อีเมล</span>
+            </button>
+        </form>
+
+        <!-- Step 2: กรอกรหัสตัวเลขที่ได้รับจากอีเมล -->
+        <form id="verifyOtpForm" onsubmit="handleVerifyOtp(event)" class="hidden space-y-4">
+            <div class="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 text-center">
+                <p class="text-xs text-slate-400">ส่งรหัสไปที่อีเมล</p>
+                <p id="targetEmailLabel" class="text-sm font-semibold text-sky-300 mt-0.5 break-all"></p>
+            </div>
+
             <div>
-                <label for="loginPassword" class="block text-xs font-medium text-slate-300 mb-1.5">รหัสผ่าน</label>
+                <label for="otpCode" class="block text-xs font-medium text-slate-300 mb-1.5">รหัสตัวเลขจากอีเมล</label>
                 <input
-                    id="loginPassword"
-                    name="password"
-                    type="password"
+                    id="otpCode"
+                    name="otp"
+                    type="text"
+                    inputmode="numeric"
+                    pattern="[0-9]*"
+                    maxlength="8"
                     required
-                    minlength="6"
-                    autocomplete="current-password"
-                    placeholder="กรอกรหัสผ่าน (อย่างน้อย 6 ตัวอักษร)"
-                    class="w-full px-4 py-3 rounded-xl bg-[#070d1c] border border-slate-700/80 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 transition"
+                    autocomplete="one-time-code"
+                    placeholder="กรอกรหัสตัวเลขที่ได้รับ"
+                    class="w-full px-4 py-3.5 rounded-xl bg-[#070d1c] border border-slate-700/80 text-center text-xl tracking-[0.35em] font-bold text-white placeholder-slate-600 focus:outline-none focus:border-sky-500 transition"
                 >
             </div>
 
             <button
                 type="submit"
-                id="emailSignInBtn"
-                class="w-full py-3.5 px-4 rounded-full bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm sm:text-base flex items-center justify-center gap-2 shadow-lg shadow-blue-600/25 transition active:scale-[0.99]">
-                <span>เข้าสู่ระบบด้วยอีเมล</span>
+                id="verifyOtpBtn"
+                class="w-full py-3.5 px-4 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm sm:text-base flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/25 transition active:scale-[0.99]">
+                <span>ยืนยันรหัสและเข้าสู่ระบบ</span>
             </button>
 
-            <div class="grid grid-cols-2 gap-2.5 pt-1">
-                <button
-                    type="button"
-                    id="emailSignUpBtn"
-                    onclick="handleEmailSignUpClick()"
-                    class="py-2.5 px-3 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 text-xs sm:text-sm font-medium text-slate-200 transition">
-                    สมัครสมาชิกใหม่
+            <div class="flex items-center justify-between pt-1 text-xs">
+                <button type="button" onclick="backToEmailStep()" class="text-slate-400 hover:text-white transition">
+                    ← เปลี่ยนชื่อ / อีเมล
                 </button>
-                <button
-                    type="button"
-                    id="magicLinkBtn"
-                    onclick="handleMagicLinkClick()"
-                    class="py-2.5 px-3 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-xs sm:text-sm font-medium text-sky-300 transition">
-                    ส่งลิงก์ทางอีเมล
+                <button type="button" onclick="resendOtpCode()" class="text-sky-400 hover:text-sky-300 transition">
+                    ส่งรหัสใหม่อีกครั้ง
                 </button>
             </div>
         </form>
@@ -99,131 +121,66 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="js/store.js"></script>
-    <script src="js/auth.js?v=28"></script>
+    <script src="js/auth.js?v=29"></script>
     <script src="js/contact.js?v=26"></script>
     <script src="js/sound.js?v=21"></script>
     <script>
-        function showLoginAlert(message, type = 'info') {
-            const box = document.getElementById('authAlert');
-            if (!box) return;
-            box.className = 'mb-4 p-3.5 rounded-xl text-sm border block';
-            if (type === 'error') {
-                box.classList.add('bg-rose-500/10', 'border-rose-500/30', 'text-rose-300');
-            } else if (type === 'success') {
-                box.classList.add('bg-emerald-500/10', 'border-emerald-500/30', 'text-emerald-300');
-            } else {
-                box.classList.add('bg-sky-500/10', 'border-sky-500/30', 'text-sky-300');
-            }
-            box.textContent = message;
+        let pendingEmail = '';
+        let pendingName = '';
+
+        function showStep2(email, name) {
+            pendingEmail = email;
+            pendingName = name;
+            document.getElementById('targetEmailLabel').textContent = email;
+            document.getElementById('requestOtpForm').classList.add('hidden');
+            document.getElementById('verifyOtpForm').classList.remove('hidden');
+            document.getElementById('otpCode').value = '';
+            document.getElementById('otpCode').focus();
         }
 
-        function getSupabaseClientInstance() {
-            if (window.supabaseClient) return window.supabaseClient;
-            if (window.sb) return window.sb;
-            const url = window.SUPABASE_URL || '';
-            const key = window.SUPABASE_ANON_KEY || '';
-            if (window.supabase && url && key) {
-                window.supabaseClient = window.supabase.createClient(url, key);
-                return window.supabaseClient;
-            }
-            return null;
+        function backToEmailStep() {
+            if (typeof hideAlert === 'function') hideAlert();
+            document.getElementById('verifyOtpForm').classList.add('hidden');
+            document.getElementById('requestOtpForm').classList.remove('hidden');
         }
 
-        async function handleEmailLoginSubmit(event) {
+        async function handleRequestOtp(event) {
             event.preventDefault();
-            const email = document.getElementById('loginEmail').value.trim();
-            const password = document.getElementById('loginPassword').value;
+            const name = document.getElementById('displayName').value.trim();
+            const email = document.getElementById('loginEmail').value.trim().toLowerCase();
 
-            if (typeof window.loginWithEmail === 'function') {
-                await window.loginWithEmail(email, password);
+            if (!name) {
+                if (typeof showAlert === 'function') showAlert('กรุณาตั้งชื่อผู้ใช้ก่อนรับรหัส');
                 return;
             }
-
-            const client = getSupabaseClientInstance();
-            if (!client) {
-                showLoginAlert('ไม่พบการเชื่อมต่อ Supabase ใน js/auth.js กรุณาตรวจสอบค่า Project URL และ Anon Key', 'error');
-                return;
-            }
-
-            showLoginAlert('กำลังเข้าสู่ระบบด้วยอีเมล...', 'info');
-            const { error } = await client.auth.signInWithPassword({ email, password });
-            if (error) {
-                showLoginAlert('เข้าสู่ระบบไม่สำเร็จ: ' + error.message, 'error');
-            } else {
-                showLoginAlert('เข้าสู่ระบบสำเร็จ กำลังพาไปหน้าใช้งาน...', 'success');
-                window.location.href = 'dashboard.html';
-            }
-        }
-
-        async function handleEmailSignUpClick() {
-            const email = document.getElementById('loginEmail').value.trim();
-            const password = document.getElementById('loginPassword').value;
-
-            if (!email || password.length < 6) {
-                showLoginAlert('กรุณากรอกอีเมลและรหัสผ่านอย่างน้อย 6 ตัวอักษรเพื่อสมัครสมาชิก', 'error');
-                return;
-            }
-
-            if (typeof window.signUpWithEmail === 'function') {
-                await window.signUpWithEmail(email, password);
-                return;
-            }
-
-            const client = getSupabaseClientInstance();
-            if (!client) {
-                showLoginAlert('ไม่พบการเชื่อมต่อ Supabase ใน js/auth.js', 'error');
-                return;
-            }
-
-            showLoginAlert('กำลังสมัครสมาชิก...', 'info');
-            const { data, error } = await client.auth.signUp({
-                email,
-                password,
-                options: {
-                    emailRedirectTo: 'https://mandrein1313.github.io/aegisvpn-web/'
-                }
-            });
-
-            if (error) {
-                showLoginAlert('สมัครสมาชิกไม่สำเร็จ: ' + error.message, 'error');
-            } else if (data && data.session) {
-                showLoginAlert('สมัครสมาชิกและเข้าสู่ระบบสำเร็จแล้ว', 'success');
-                window.location.href = 'dashboard.html';
-            } else {
-                showLoginAlert('สมัครสำเร็จแล้ว กรุณาตรวจกล่องอีเมลเพื่อยืนยันบัญชี', 'success');
-            }
-        }
-
-        async function handleMagicLinkClick() {
-            const email = document.getElementById('loginEmail').value.trim();
             if (!email) {
-                showLoginAlert('กรุณากรอกอีเมลก่อนกดส่งลิงก์เข้าสู่ระบบ', 'error');
+                if (typeof showAlert === 'function') showAlert('กรุณากรอกอีเมลให้ถูกต้อง');
                 return;
             }
 
-            if (typeof window.sendMagicLink === 'function') {
-                await window.sendMagicLink(email);
+            if (typeof requestEmailOtp === 'function') {
+                const ok = await requestEmailOtp(email, name);
+                if (ok) showStep2(email, name);
+            }
+        }
+
+        async function resendOtpCode() {
+            if (!pendingEmail) return;
+            if (typeof requestEmailOtp === 'function') {
+                await requestEmailOtp(pendingEmail, pendingName);
+            }
+        }
+
+        async function handleVerifyOtp(event) {
+            event.preventDefault();
+            const token = document.getElementById('otpCode').value.trim();
+            if (!token || token.length < 6) {
+                if (typeof showAlert === 'function') showAlert('กรุณากรอกรหัสตัวเลขจากอีเมลให้ครบถ้วน');
                 return;
             }
 
-            const client = getSupabaseClientInstance();
-            if (!client) {
-                showLoginAlert('ไม่พบการเชื่อมต่อ Supabase ใน js/auth.js', 'error');
-                return;
-            }
-
-            showLoginAlert('กำลังส่งลิงก์เข้าสู่ระบบไปยังอีเมล...', 'info');
-            const { error } = await client.auth.signInWithOtp({
-                email,
-                options: {
-                    emailRedirectTo: 'https://mandrein1313.github.io/aegisvpn-web/'
-                }
-            });
-
-            if (error) {
-                showLoginAlert('ส่งลิงก์ไม่สำเร็จ: ' + error.message, 'error');
-            } else {
-                showLoginAlert('ส่งลิงก์เข้าสู่ระบบไปที่ ' + email + ' แล้ว กรุณาเปิดอีเมลเพื่อกดเข้าสู่ระบบ', 'success');
+            if (typeof verifyEmailOtp === 'function') {
+                await verifyEmailOtp(pendingEmail, token, pendingName);
             }
         }
     </script>
