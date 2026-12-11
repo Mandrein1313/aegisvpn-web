@@ -1,4 +1,4 @@
-// Unified Auth & Database Store (Supports Supabase Auth + public.profiles DB + LocalStorage Offline Fallback)
+// Unified Auth & Database Store (Supports Supabase Auth + public.profiles DB + LocalStorage Fallback)
 const SUPABASE_CONFIG = {
     url: 'https://inoiddbxkmzkzrjlzdhi.supabase.co',
     anonKey: 'sb_publishable_d1MfmyRlZWyoOKaWKgDUUg_uVup6STz'
@@ -17,7 +17,13 @@ function isSupabaseConfigured() {
 function getSupabaseClient() {
     if (!isSupabaseConfigured()) return null;
     if (!window._svpnSupabaseClient) {
-        window._svpnSupabaseClient = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        window._svpnSupabaseClient = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey, {
+            auth: {
+                persistSession: true,
+                autoRefreshToken: true,
+                detectSessionInUrl: true
+            }
+        });
     }
     return window._svpnSupabaseClient;
 }
@@ -25,61 +31,83 @@ function getSupabaseClient() {
 async function fetchSupabaseProfile(userId, email = '') {
     const sb = getSupabaseClient();
     if (!sb || !userId) return null;
-    const { data, error } = await sb
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .single();
-    if (error || !data) {
+    try {
+        const { data, error } = await sb
+            .from('profiles')
+            .select('*')
+            .eq('id', userId)
+            .single();
+        if (error || !data) {
+            return {
+                id: userId,
+                uuid: userId,
+                email: (email || (userId + '@facebook.securevpn.local')).toLowerCase(),
+                fullName: email ? email.split('@')[0] : 'Facebook User',
+                role: 'customer',
+                balance: 0,
+                plan: null,
+                suspended: false
+            };
+        }
         return {
-            id: userId,
-            uuid: userId,
-            email: email.toLowerCase(),
-            fullName: email.split('@')[0],
-            role: 'customer',
-            balance: 0,
-            plan: null,
-            suspended: false
+            ...data,
+            uuid: data.id,
+            fullName: data.full_name || (data.email ? data.email.split('@')[0] : 'Facebook User')
         };
+    } catch (_) {
+        return null;
     }
-    return {
-        ...data,
-        uuid: data.id,
-        fullName: data.full_name || data.email.split('@')[0]
-    };
 }
 
 async function syncProfileToSupabase(profileData) {
     const sb = getSupabaseClient();
     if (!sb || !profileData || !profileData.id) return;
-    await sb
-        .from('profiles')
-        .update({
-            balance: profileData.balance,
-            plan: profileData.plan,
-            suspended: Boolean(profileData.suspended),
-            full_name: profileData.fullName || profileData.full_name,
-            updated_at: new Date().toISOString()
-        })
-        .eq('id', profileData.id)
-        .catch(() => {});
+    try {
+        await sb
+            .from('profiles')
+            .update({
+                balance: Number(profileData.balance ?? 0),
+                plan: profileData.plan ?? null,
+                suspended: Boolean(profileData.suspended),
+                full_name: profileData.fullName || profileData.full_name || 'Facebook User',
+                updated_at: new Date().toISOString()
+            })
+            .eq('id', profileData.id);
+    } catch (_) {}
 }
 
-// SHA-256 Password Hashing with Salt (Web Crypto API)
-async function hashPassword(password, salt = 'svpn_salt_2026') {
-    const encoder = new TextEncoder();
-    const data = encoder.encode(salt + ':' + password);
-    if (window.crypto && window.crypto.subtle) {
-        const hashBuffer = await window.crypto.subtle.digest('SHA-256', data);
-        return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
-    }
-    let h = 0;
-    const str = salt + ':' + password;
-    for (let i = 0; i < str.length; i++) {
-        h = ((h << 5) - h) + str.charCodeAt(i);
-        h |= 0;
-    }
-    return 'fb_' + Math.abs(h).toString(16);
+function buildUserObjectFromSupabase(supaUser, existingProfile = null) {
+    if (!supaUser) return null;
+    const meta = supaUser.user_metadata || {};
+    const email = (
+        supaUser.email ||
+        meta.email ||
+        existingProfile?.email ||
+        (supaUser.id + '@facebook.securevpn.local')
+    ).toLowerCase();
+
+    const fullName =
+        existingProfile?.full_name ||
+        existingProfile?.fullName ||
+        meta.full_name ||
+        meta.name ||
+        email.split('@')[0] ||
+        'Facebook User';
+
+    return {
+        ...(existingProfile || {}),
+        id: supaUser.id,
+        uuid: supaUser.id,
+        email,
+        fullName,
+        avatar: meta.avatar_url || meta.picture || existingProfile?.avatar || '',
+        provider: 'Facebook',
+        role: existingProfile?.role || 'customer',
+        balance: Number(existingProfile?.balance ?? 0),
+        plan: existingProfile?.plan ?? null,
+        suspended: Boolean(existingProfile?.suspended),
+        lastLogin: new Date().toISOString()
+    };
 }
 
 function generateUUID() {
@@ -92,7 +120,11 @@ function generateUUID() {
 }
 
 function getUsersDB() {
-    return JSON.parse(localStorage.getItem(STORAGE_USERS_DB) || '[]');
+    try {
+        return JSON.parse(localStorage.getItem(STORAGE_USERS_DB) || '[]');
+    } catch (_) {
+        return [];
+    }
 }
 
 function saveUsersDB(users) {
@@ -100,57 +132,69 @@ function saveUsersDB(users) {
 }
 
 function getCurrentUser() {
-    const raw = localStorage.getItem(STORAGE_USER_KEY) || sessionStorage.getItem(STORAGE_USER_KEY);
-    if (!raw) return null;
-    const sessionUser = JSON.parse(raw);
-    const db = getUsersDB();
-    const latest = db.find(u => u.email === sessionUser.email);
-    if (latest) {
-        if (latest.suspended) {
-            localStorage.removeItem(STORAGE_USER_KEY);
-            sessionStorage.removeItem(STORAGE_USER_KEY);
-            return null;
+    try {
+        const raw = localStorage.getItem(STORAGE_USER_KEY) || sessionStorage.getItem(STORAGE_USER_KEY);
+        if (!raw) return null;
+        const sessionUser = JSON.parse(raw);
+        if (!sessionUser || (!sessionUser.email && !sessionUser.id)) return null;
+
+        const db = getUsersDB();
+        const latest = db.find(u =>
+            (sessionUser.id && u.id === sessionUser.id) ||
+            (sessionUser.email && u.email === sessionUser.email)
+        );
+
+        if (latest) {
+            if (latest.suspended) {
+                localStorage.removeItem(STORAGE_USER_KEY);
+                sessionStorage.removeItem(STORAGE_USER_KEY);
+                return null;
+            }
+            const merged = { ...sessionUser, ...latest };
+            delete merged.passwordHash;
+            delete merged.password;
+            return merged;
         }
-        const merged = { ...sessionUser, ...latest };
-        delete merged.passwordHash;
-        delete merged.password;
-        return merged;
+        return sessionUser;
+    } catch (_) {
+        return null;
     }
-    return sessionUser;
 }
 
 function saveUserSession(user, remember = true) {
+    if (!user) return;
     const safeSession = { ...user };
     delete safeSession.passwordHash;
     delete safeSession.password;
 
     const data = JSON.stringify(safeSession);
-    if (localStorage.getItem(STORAGE_USER_KEY) || remember) {
+    if (remember || localStorage.getItem(STORAGE_USER_KEY)) {
         localStorage.setItem(STORAGE_USER_KEY, data);
     }
-    if (sessionStorage.getItem(STORAGE_USER_KEY) || !remember) {
+    if (!remember || sessionStorage.getItem(STORAGE_USER_KEY)) {
         sessionStorage.setItem(STORAGE_USER_KEY, data);
     }
 
     const db = getUsersDB();
-    const idx = db.findIndex(u => u.email === user.email);
+    const idx = db.findIndex(u =>
+        (user.id && u.id === user.id) ||
+        (user.email && u.email === user.email)
+    );
     if (idx !== -1) {
-        db[idx] = { ...db[idx], ...user };
+        db[idx] = { ...db[idx], ...safeSession };
         saveUsersDB(db);
-    } else if (user.email) {
-        db.push({ ...user });
+    } else if (user.email || user.id) {
+        db.push({ ...safeSession });
         saveUsersDB(db);
-    }
-
-    if (user.id) {
-        syncProfileToSupabase(user);
     }
 }
 
 async function logoutUser() {
     const sb = getSupabaseClient();
     if (sb) {
-        await sb.auth.signOut().catch(() => {});
+        try {
+            await sb.auth.signOut();
+        } catch (_) {}
     }
     localStorage.removeItem(STORAGE_USER_KEY);
     sessionStorage.removeItem(STORAGE_USER_KEY);
@@ -159,12 +203,67 @@ async function logoutUser() {
 
 function requireAuth() {
     const user = getCurrentUser();
-    if (!user) {
-        window.location.href = 'login.html';
+    if (user) {
+        return user;
+    }
+
+    // If user just came back from Facebook OAuth and Supabase session is still settling,
+    // wait briefly and sync before redirecting to login.html
+    const sb = getSupabaseClient();
+    const hasOAuthHash =
+        window.location.hash.includes('access_token') ||
+        window.location.hash.includes('refresh_token') ||
+        window.location.search.includes('code=');
+
+    if (sb && hasOAuthHash) {
+        sb.auth.getSession().then(async ({ data }) => {
+            if (data?.session?.user) {
+                const profile = await fetchSupabaseProfile(data.session.user.id, data.session.user.email || '');
+                const userObj = buildUserObjectFromSupabase(data.session.user, profile);
+                if (userObj && !userObj.suspended) {
+                    saveUserSession(userObj, true);
+                    window.location.reload();
+                    return;
+                }
+            }
+            window.location.href = 'login.html';
+        }).catch(() => {
+            window.location.href = 'login.html';
+        });
         return null;
     }
-    return user;
+
+    window.location.href = 'login.html';
+    return null;
 }
+
+(function syncGlobalSupabaseSession() {
+    const sb = getSupabaseClient();
+    if (!sb) return;
+
+    sb.auth.getSession().then(async ({ data }) => {
+        const supaUser = data?.session?.user;
+        if (!supaUser) return;
+        const current = getCurrentUser();
+        const userObj = buildUserObjectFromSupabase(supaUser, current);
+        if (userObj && !userObj.suspended) {
+            saveUserSession(userObj, true);
+        }
+    }).catch(() => {});
+
+    sb.auth.onAuthStateChange(async (event, session) => {
+        if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') && session?.user) {
+            const current = getCurrentUser();
+            const userObj = buildUserObjectFromSupabase(session.user, current);
+            if (userObj && !userObj.suspended) {
+                saveUserSession(userObj, true);
+            }
+        } else if (event === 'SIGNED_OUT') {
+            localStorage.removeItem(STORAGE_USER_KEY);
+            sessionStorage.removeItem(STORAGE_USER_KEY);
+        }
+    });
+})();
 
 function addHistoryItem(title, amount, userEmail = null) {
     const u = userEmail || (getCurrentUser() ? getCurrentUser().email : 'guest');
@@ -268,7 +367,6 @@ async function redeemPromoCodeUnified(rawCodeInput, currentUserObj = null) {
     }
     const userEmail = String(activeUser.email).trim().toLowerCase();
 
-    // 1) Try Supabase RPC first when configured
     const sb = getSupabaseClient();
     if (sb) {
         try {
@@ -287,6 +385,7 @@ async function redeemPromoCodeUnified(rawCodeInput, currentUserObj = null) {
 
                 activeUser.balance = updatedBalance;
                 saveUserSession(activeUser);
+                await syncProfileToSupabase(activeUser);
                 addHistoryItem('ใช้โค้ดโปรโมชั่น ' + rawCode + (data.note ? ' (' + data.note + ')' : ''), creditAmt, userEmail);
                 await fetchPromoCodesFromSupabase();
                 return {
@@ -297,12 +396,9 @@ async function redeemPromoCodeUnified(rawCodeInput, currentUserObj = null) {
                     source: 'supabase'
                 };
             }
-        } catch (_) {
-            // Fall through to LocalStorage fallback if RPC is not deployed yet
-        }
+        } catch (_) {}
     }
 
-    // 2) LocalStorage fallback
     const codes = getPromoCodesDB();
     const idx = codes.findIndex(c => String(c.code || '').toUpperCase() === rawCode);
     if (idx === -1) {
@@ -342,6 +438,7 @@ async function redeemPromoCodeUnified(rawCodeInput, currentUserObj = null) {
 
     activeUser.balance = (Number(activeUser.balance) || 0) + creditAmt;
     saveUserSession(activeUser);
+    await syncProfileToSupabase(activeUser);
     addHistoryItem('ใช้โค้ดโปรโมชั่น ' + rawCode + (promo.note ? ' (' + promo.note + ')' : ''), creditAmt, userEmail);
 
     return {
