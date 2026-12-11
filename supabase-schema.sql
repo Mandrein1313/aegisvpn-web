@@ -242,6 +242,11 @@ begin
     returning balance into v_new_balance;
   end if;
 
+  if v_uid is not null then
+    insert into public.financial_transactions(user_id, amount, transaction_type, reference_id, note, created_by)
+      values (v_uid, v_promo.amount, 'promo_redeem', v_promo.code, coalesce(v_promo.note, 'promo code'), v_uid);
+  end if;
+
   return jsonb_build_object(
     'ok', true,
     'code', v_promo.code,
@@ -307,6 +312,9 @@ begin
       updated_at = now()
   where id = v_uid;
 
+  insert into public.financial_transactions(user_id, amount, transaction_type, note, created_by)
+    values (v_uid, -p_price, 'package_purchase', 'ซื้อแพ็กเกจ ' || v_plan, v_uid);
+
   return jsonb_build_object(
     'ok', true,
     'new_balance', v_new_balance,
@@ -319,6 +327,28 @@ $$;
 grant execute on function public.redeem_promo_code(text, text) to authenticated;
 grant execute on function public.purchase_package(numeric, text, text) to authenticated;
 
+
+
+-- ---------- financial transaction ledger (audit trail) ----------
+create table if not exists public.financial_transactions (
+  id bigserial primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  amount numeric(10,2) not null,
+  transaction_type text not null check (transaction_type in ('topup_approved', 'admin_credit', 'package_purchase', 'promo_redeem', 'signup_bonus')),
+  reference_id text,
+  note text,
+  created_by uuid references public.profiles(id),
+  created_at timestamptz not null default now()
+);
+create index if not exists financial_transactions_user_created_idx
+  on public.financial_transactions(user_id, created_at desc);
+alter table public.financial_transactions enable row level security;
+drop policy if exists "Users view own financial transactions or admin" on public.financial_transactions;
+create policy "Users view own financial transactions or admin"
+  on public.financial_transactions for select
+  using (auth.uid() = user_id or public.is_admin());
+revoke insert, update, delete on public.financial_transactions from anon, authenticated;
+grant select on public.financial_transactions to authenticated;
 
 -- ==========================================================
 -- Secure top-up requests: submitting a slip/reference NEVER credits a wallet.
@@ -393,6 +423,8 @@ begin
     update public.profiles set balance = balance + v_req.amount, updated_at = now()
       where id = v_req.user_id returning balance into v_balance;
     if not found then return jsonb_build_object('ok', false, 'message', 'ไม่พบโปรไฟล์ลูกค้า'); end if;
+    insert into public.financial_transactions(user_id, amount, transaction_type, reference_id, note, created_by)
+      values (v_req.user_id, v_req.amount, 'topup_approved', v_req.id::text, 'อนุมัติคำขอเติมเงินจริง', v_uid);
     update public.topup_requests set status = 'approved', reviewed_by = v_uid, reviewed_at = now()
       where id = p_request_id;
     return jsonb_build_object('ok', true, 'status', 'approved', 'new_balance', v_balance);
@@ -458,6 +490,10 @@ begin
         device_id = p_device_id,
         updated_at = now()
     where id = v_uid returning balance into v_balance;
+  if v_bonus > 0 then
+    insert into public.financial_transactions(user_id, amount, transaction_type, note, created_by)
+      values (v_uid, v_bonus, 'signup_bonus', 'โบนัสสมัครสมาชิก', v_uid);
+  end if;
   return jsonb_build_object('granted', v_bonus > 0, 'amount', v_bonus, 'balance', v_balance);
 end;
 $$;
@@ -482,7 +518,24 @@ begin
   update public.profiles set balance = balance + p_amount, updated_at = now()
     where id = p_user_id returning balance into v_balance;
   if not found then return jsonb_build_object('ok', false, 'message', 'ไม่พบโปรไฟล์ลูกค้า'); end if;
+  insert into public.financial_transactions(user_id, amount, transaction_type, note, created_by)
+    values (p_user_id, p_amount, 'admin_credit', coalesce(nullif(trim(p_note), ''), 'admin adjustment'), auth.uid());
   return jsonb_build_object('ok', true, 'new_balance', v_balance);
 end;
 $$;
 grant execute on function public.admin_adjust_credit(uuid, numeric, text) to authenticated;
+
+-- Explicit execution grants for wallet-changing functions.
+revoke all on function public.submit_topup_request(numeric, text, text) from public, anon;
+revoke all on function public.review_topup_request(bigint, boolean) from public, anon;
+revoke all on function public.admin_adjust_credit(uuid, numeric, text) from public, anon;
+grant execute on function public.submit_topup_request(numeric, text, text) to authenticated;
+grant execute on function public.review_topup_request(bigint, boolean) to authenticated;
+grant execute on function public.admin_adjust_credit(uuid, numeric, text) to authenticated;
+
+revoke all on function public.redeem_promo_code(text, text) from public, anon;
+revoke all on function public.purchase_package(numeric, text, text) from public, anon;
+revoke all on function public.claim_signup_bonus(text, text) from public, anon;
+grant execute on function public.redeem_promo_code(text, text) to authenticated;
+grant execute on function public.purchase_package(numeric, text, text) to authenticated;
+grant execute on function public.claim_signup_bonus(text, text) to authenticated;

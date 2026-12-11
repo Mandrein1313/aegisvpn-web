@@ -130,6 +130,24 @@
                 ข้อแนะนำ: เมื่อโอนเงินเสร็จแล้ว กรุณานำเลขที่อ้างอิงหรือสลิปมากรอกเพื่อยืนยัน เครดิตจะเพิ่มหลังตรวจสอบและอนุมัติการชำระเงินจริงเท่านั้น
             </p>
         </div>
+
+        <!-- Customer top-up receipt and status -->
+        <section id="topupResultPanel" class="hidden bg-[#0b1720] border border-emerald-500/30 rounded-3xl p-5 space-y-3" aria-live="polite">
+            <div class="flex items-center gap-2 text-emerald-300 font-bold text-lg"><span>✓</span> ส่งคำขอเติมเงินสำเร็จ</div>
+            <p class="text-sm text-slate-300">ระบบได้รับคำขอแล้ว แต่เครดิตยังไม่เพิ่มจนกว่าแอดมินจะตรวจสอบยอดเงินจริงและอนุมัติ</p>
+            <div class="grid grid-cols-2 gap-3 text-sm">
+                <div class="bg-[#070b14] rounded-xl p-3"><p class="text-xs text-slate-400">เลขที่คำขอ</p><p id="receiptRequestId" class="font-bold text-white">-</p></div>
+                <div class="bg-[#070b14] rounded-xl p-3"><p class="text-xs text-slate-400">จำนวนเงิน</p><p id="receiptAmount" class="font-bold text-emerald-300">-</p></div>
+                <div class="bg-[#070b14] rounded-xl p-3"><p class="text-xs text-slate-400">ช่องทาง</p><p id="receiptMethod" class="font-semibold text-white">-</p></div>
+                <div class="bg-[#070b14] rounded-xl p-3"><p class="text-xs text-slate-400">สถานะ</p><p class="font-semibold text-amber-300">รอตรวจสอบ</p></div>
+            </div>
+            <button type="button" onclick="loadMyTopupRequests()" class="px-4 py-2 rounded-xl bg-slate-800 text-sm text-white">ตรวจสอบสถานะล่าสุด</button>
+        </section>
+
+        <section class="bg-[#0b1221] border border-slate-800 rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2"><h2 class="font-bold text-white">ประวัติคำขอเติมเงิน</h2><button onclick="loadMyTopupRequests()" class="text-xs text-sky-300">รีเฟรช</button></div>
+            <div id="myTopupRequests" class="space-y-2 text-sm text-slate-400">กำลังโหลดรายการ...</div>
+        </section>
     </main>
 
     <!-- Mobile Bottom Navigation Bar -->
@@ -328,6 +346,28 @@
             showPromoFeedback('ใช้โค้ด ' + res.code + ' สำเร็จ! เพิ่มเครดิต +฿' + Number(res.amount).toFixed(2) + ' เข้าบัญชีเรียบร้อยแล้ว', false);
         }
 
+        async function loadMyTopupRequests() {
+            const box = document.getElementById('myTopupRequests');
+            const sb = getSupabaseClient();
+            if (!box || !sb) return;
+            const { data: sessionData } = await sb.auth.getSession();
+            const authUser = sessionData?.session?.user;
+            if (!authUser) { box.textContent = 'กรุณาเข้าสู่ระบบใหม่เพื่อดูสถานะคำขอ'; return; }
+            const { data, error } = await sb.from('topup_requests')
+                .select('id,amount,method,status,created_at')
+                .eq('user_id', authUser.id).order('created_at', { ascending: false }).limit(10);
+            if (error) { box.textContent = 'โหลดสถานะไม่สำเร็จ: ' + error.message; return; }
+            if (!data?.length) { box.textContent = 'ยังไม่มีประวัติคำขอเติมเงิน'; return; }
+            box.innerHTML = data.map(row => {
+                const label = row.status === 'approved' ? 'อนุมัติแล้ว' : row.status === 'rejected' ? 'ปฏิเสธ' : 'รอตรวจสอบ';
+                const color = row.status === 'approved' ? 'text-emerald-300' : row.status === 'rejected' ? 'text-rose-300' : 'text-amber-300';
+                const date = new Date(row.created_at).toLocaleString('th-TH');
+                return `<div class="flex items-center justify-between gap-3 bg-[#070b14] border border-slate-800 rounded-xl p-3">
+                    <div><p class="font-semibold text-white">คำขอ #${Number(row.id)} · ฿${Number(row.amount).toFixed(2)}</p><p class="text-xs text-slate-500">${date} · ${row.method === 'promptpay' ? 'PromptPay' : 'TrueMoney'}</p></div>
+                    <span class="text-xs font-semibold ${color}">${label}</span></div>`;
+            }).join('');
+        }
+
         async function submitTopup() {
             if (paymentMethod === 'promocode') return redeemPromoCode();
 
@@ -359,8 +399,13 @@
                 if (error) throw error;
                 if (!data?.ok) throw new Error(data?.message || 'ไม่สามารถส่งคำขอได้');
 
-                alert('ส่งคำขอเติมเงินแล้ว เลขที่คำขอ ' + data.request_id + '\nเครดิตจะเพิ่มหลังผู้ดูแลตรวจสอบและอนุมัติการชำระเงินจริงเท่านั้น');
-                window.location.href = 'history.html';
+                document.getElementById('receiptRequestId').textContent = '#' + data.request_id;
+                document.getElementById('receiptAmount').textContent = '฿' + amount.toFixed(2);
+                document.getElementById('receiptMethod').textContent = paymentMethod === 'promptpay' ? 'PromptPay' : 'TrueMoney';
+                document.getElementById('topupResultPanel').classList.remove('hidden');
+                document.getElementById('topupResultPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+                document.getElementById('slipRefInput').value = '';
+                await loadMyTopupRequests();
             } catch (err) {
                 alert('ส่งคำขอไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'));
             } finally {
@@ -370,6 +415,7 @@
         }
 
         refreshQrCode();
+        loadMyTopupRequests();
     </script>
     <script src="js/contact.js"></script>
     <script src="js/sound.js?v=21"></script>

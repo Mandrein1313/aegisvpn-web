@@ -14,4 +14,14 @@
 - `tos.html`, `privacy.html`, `aup.html` — หน้าข้อตกลงและนโยบายการใช้งาน
 - `js/store.js`, `js/auth.js`, `js/main.js` — ระบบจัดการข้อมูลสมาชิกและลอจิกหน้าเว็บ
 
-- `admin-login.html` & `js/admin.js` — ระบบล็อกอินผู้ดูแลระบบ (รองรับ Username, Password และ PIN 6 หลัก) พร้อมการป้องกันหน้า `admin.html`
+- `admin-login.html` & `js/admin.js` — ระบบ Admin ใช้ Supabase Auth และตรวจ `profiles.role = admin` ทุกครั้งที่เข้า `admin.html`; ไม่มีรหัสผ่าน/PIN ฝังใน JavaScript
+- หน้า Admin มีแท็บคำขอเติมเงิน ตรวจสอบรายการและอนุมัติ/ปฏิเสธผ่าน RPC ฝั่งฐานข้อมูล
+- หน้า `topup.html` แสดงใบรับคำขอและสถานะคำขอเติมเงินของลูกค้า
+
+## ตั้งค่า Admin และระบบเติมเงิน
+- บัญชี Admin ที่อนุญาตในหน้าเว็บ: `ministudio548@gmail.com`
+- ต้องเข้าสู่ระบบด้วยบัญชีนี้ผ่าน Supabase Auth และมี `public.profiles.role = 'admin'`
+- รัน `supabase-schema.sql` ใน Supabase SQL Editor ก่อน deploy เพื่อสร้าง/อัปเดตตารางคำขอเติมเงินและ financial transaction ledger
+- ลูกค้าส่งคำขอเติมเงินแล้วเครดิตยังไม่เพิ่มทันที; Admin ต้องตรวจสอบเงินเข้าจริงจากบัญชีรับเงินก่อนกดอนุมัติ
+- ห้ามใส่ Supabase service_role key ในเว็บไซต์ ให้ใช้เฉพาะ anon/publishable key ฝั่ง browser
+- เปลี่ยนรหัสผ่าน Supabase Auth ที่เคยเปิดเผยในภาพ และเปิด MFA หากทำได้

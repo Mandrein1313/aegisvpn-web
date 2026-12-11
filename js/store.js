@@ -7,8 +7,6 @@ const SUPABASE_CONFIG = {
 const STORAGE_USER_KEY = 'svpn_current_user';
 const STORAGE_USERS_DB = 'svpn_users_db';
 const STORAGE_HISTORY_KEY = 'svpn_history';
-const ADMIN_SESSION_KEY = 'svpn_admin_session';
-const ADMIN_CRED_KEY = 'svpn_admin_credentials';
 
 function isSupabaseConfigured() {
     return Boolean(SUPABASE_CONFIG.url && SUPABASE_CONFIG.anonKey && window.supabase);

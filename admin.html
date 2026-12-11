@@ -49,6 +49,7 @@
         <!-- Tabs Navigation -->
         <div class="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
             <button onclick="switchAdminPanel('users')" id="btnPanelUsers" class="px-4 py-2 rounded-xl text-sm font-semibold bg-amber-500 text-slate-950">จัดการสมาชิก & เติมเครดิต</button>
+            <button onclick="switchAdminPanel('topups')" id="btnPanelTopups" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 hover:text-white">คำขอเติมเงินลูกค้า</button>
             <button onclick="switchAdminPanel('promos')" id="btnPanelPromos" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 hover:text-white">สร้างโค้ดเครดิต / โปรโมชั่น</button>
             <button onclick="switchAdminPanel('logs')" id="btnPanelLogs" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 hover:text-white">Connection Logs (พ.ร.บ.คอมฯ)</button>
             <button onclick="switchAdminPanel('settings')" id="btnPanelSettings" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 hover:text-white">ตั้งค่ารหัสผ่าน Admin</button>
@@ -99,6 +100,18 @@
                     <tbody id="adminUsersTableBody" class="divide-y divide-slate-800/60"></tbody>
                 </table>
             </div>
+        </section>
+
+        <!-- Panel: Customer top-up requests -->
+        <section id="panelTopups" class="hidden bg-[#0d1424] border border-slate-800 rounded-2xl p-4 sm:p-6 space-y-4">
+            <div class="flex items-center justify-between gap-3 flex-wrap">
+                <div>
+                    <h2 class="text-lg font-bold text-white">คำขอเติมเงินของลูกค้า</h2>
+                    <p class="text-xs text-slate-400">ตรวจสอบยอดเงินจริงจากบัญชีรับเงินก่อนอนุมัติเท่านั้น การส่งเลขอ้างอิงไม่ทำให้เครดิตเพิ่มเอง</p>
+                </div>
+                <button onclick="loadTopupRequests()" class="px-3 py-2 rounded-lg bg-slate-800 text-xs text-white">รีเฟรชรายการ</button>
+            </div>
+            <div id="adminTopupRequests" class="space-y-3"><p class="text-sm text-slate-400">กำลังโหลด...</p></div>
         </section>
 
         <!-- Panel: Promo / Credit Compensation Codes -->
@@ -218,29 +231,20 @@
             </div>
         </section>
 
-        <!-- Panel 3: Admin Security Settings -->
+        <!-- Panel: Admin Security -->
         <section id="panelSettings" class="hidden bg-[#0d1424] border border-slate-800 rounded-2xl p-6 max-w-lg space-y-4">
-            <h2 class="text-lg font-bold text-white">เปลี่ยนรหัสผ่านและ PIN ของผู้ดูแลระบบ</h2>
-            <p class="text-xs text-slate-400">การตั้งค่านี้จะบันทึกลงในเบราว์เซอร์ปัจจุบันเพื่อใช้ล็อกอินครั้งถัดไป</p>
-            <div>
-                <label class="block text-xs text-slate-300 mb-1">อีเมล / Username Admin ใหม่ (เว้นว่างหากไม่เปลี่ยน)</label>
-                <input type="text" id="newAdminUser" placeholder="ministudio548@gmail.com" class="w-full px-4 py-2.5 rounded-xl bg-[#070b14] border border-slate-700 text-sm text-white">
-            </div>
-            <div>
-                <label class="block text-xs text-slate-300 mb-1">รหัสผ่าน Admin ใหม่</label>
-                <input type="password" id="newAdminPass" placeholder="อย่างน้อย 6 ตัวอักษร" class="w-full px-4 py-2.5 rounded-xl bg-[#070b14] border border-slate-700 text-sm text-white">
-            </div>
-            <div>
-                <label class="block text-xs text-slate-300 mb-1">รหัส PIN ใหม่ (ตัวเลข 6 หลัก)</label>
-                <input type="text" id="newAdminPin" maxlength="6" placeholder="เช่น 654321" class="w-full px-4 py-2.5 rounded-xl bg-[#070b14] border border-slate-700 text-sm text-white font-mono">
-            </div>
-            <button onclick="updateAdminCredentials()" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm">บันทึกการเปลี่ยนแปลง</button>
+            <h2 class="text-lg font-bold text-white">ความปลอดภัยบัญชีผู้ดูแลระบบ</h2>
+            <p class="text-sm text-slate-400">ระบบนี้ใช้ Supabase Auth เท่านั้น ไม่มีรหัสผ่านหรือ PIN ที่เก็บใน LocalStorage หรือไฟล์ JavaScript</p>
+            <label class="block text-xs text-slate-300">รหัสผ่านใหม่ (อย่างน้อย 10 ตัวอักษร)</label>
+            <input type="password" id="newAdminPass" minlength="10" autocomplete="new-password" placeholder="รหัสผ่านใหม่" class="w-full px-4 py-2.5 rounded-xl bg-[#070b14] border border-slate-700 text-sm text-white">
+            <button onclick="updateAdminCredentials()" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm">เปลี่ยนรหัสผ่าน Supabase</button>
+            <p class="text-xs text-amber-300">แนะนำให้เปิด MFA ใน Supabase Auth และเปลี่ยนรหัสผ่านที่เคยเปิดเผยในภาพหน้าจอทันที</p>
         </section>
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="js/store.js?v=16"></script>
-    <script src="js/admin.js?v=16"></script>
+    <script src="js/store.js?v=17"></script>
+    <script src="js/admin.js?v=17"></script>
     <script>
         initAdminDashboard();
     </script>

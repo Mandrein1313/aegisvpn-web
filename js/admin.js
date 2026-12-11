@@ -13,23 +13,11 @@ function navigateToPage(targetUrl) {
     }
 }
 
-// จำกัดสิทธิ์ผู้ดูแลระบบให้เข้าได้เฉพาะอีเมลที่กำหนดเท่านั้น (แก้เป็นอีเมลของคุณ)
+// Admin access is verified by Supabase Auth + public.profiles.role on every page load.
 const ALLOWED_ADMIN_EMAIL = 'ministudio548@gmail.com';
 
 function isAllowedAdminEmail(email) {
-    const clean = String(email || '').trim().toLowerCase();
-    const allowed = String(ALLOWED_ADMIN_EMAIL || '').trim().toLowerCase();
-    return Boolean(clean && allowed && clean === allowed);
-}
-
-function getAdminCredentials() {
-    const saved = localStorage.getItem(ADMIN_CRED_KEY);
-    if (saved) return JSON.parse(saved);
-    return {
-        username: 'ministudio548@gmail.com',
-        password: 'admin1234',
-        pin: '123456'
-    };
+    return String(email || '').trim().toLowerCase() === ALLOWED_ADMIN_EMAIL;
 }
 
 function showAdminAlert(msg, isError = true) {
@@ -47,107 +35,67 @@ function toggleAdminPass() {
     if (input) input.type = input.type === 'password' ? 'text' : 'password';
 }
 
-function grantAdminSession(adminEmail, authSource = 'local') {
-    const adminSessPayload = JSON.stringify({
-        username: adminEmail,
-        role: 'superadmin',
-        authSource,
-        loginAt: new Date().toISOString()
-    });
-    sessionStorage.setItem(ADMIN_SESSION_KEY, adminSessPayload);
-    try { localStorage.setItem(ADMIN_SESSION_KEY, adminSessPayload); } catch (_) {}
-    if (window.playUiSound) playUiSound('success');
-    showAdminAlert('ยืนยันตัวตนสำเร็จ! กำลังเข้าสู่ระบบหลังบ้าน...', false);
-    const directBtn = document.getElementById('directAdminLinkBox');
-    if (directBtn) directBtn.classList.remove('hidden');
-    setTimeout(() => {
-        navigateToPage('admin.html');
-    }, 350);
+async function verifySupabaseAdminSession() {
+    const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
+    if (!sb) throw new Error('ยังไม่ได้ตั้งค่าการเชื่อมต่อ Supabase');
+    const { data: sessionData, error: sessionError } = await sb.auth.getSession();
+    if (sessionError) throw sessionError;
+    const authUser = sessionData?.session?.user;
+    if (!authUser) throw new Error('กรุณาเข้าสู่ระบบด้วย Supabase Auth');
+    if (!isAllowedAdminEmail(authUser.email)) throw new Error('บัญชีนี้ไม่ได้รับอนุญาตให้เข้าระบบ Admin');
+    const profile = await fetchSupabaseProfile(authUser.id, authUser.email);
+    if (!profile || String(profile.role || '').toLowerCase() !== 'admin' || profile.suspended) {
+        throw new Error('บัญชีนี้ไม่มีสิทธิ์ Admin ใน Supabase profiles');
+    }
+    return { user: authUser, profile };
 }
 
-function quickAdminLogin() {
-    const targetEmail = (ALLOWED_ADMIN_EMAIL || 'ministudio548@gmail.com').trim().toLowerCase();
-    grantAdminSession(targetEmail, 'quick-admin-pin');
-}
-
-function handleAdminLogin(e) {
+async function handleAdminLogin(e) {
     e.preventDefault();
-    const rawUser = (document.getElementById('adminUserInput')?.value || '').trim().toLowerCase();
-    const pass = document.getElementById('adminPassInput')?.value || '';
-    const pin = (document.getElementById('adminPinInput')?.value || '').trim();
-
-    const cred = getAdminCredentials();
-    const lockedEmail = (ALLOWED_ADMIN_EMAIL || cred.username || 'ministudio548@gmail.com').trim().toLowerCase();
-    const user = rawUser || lockedEmail;
-
-    if (!isAllowedAdminEmail(lockedEmail) || user !== lockedEmail) {
-        return showAdminAlert('ไม่อนุญาตให้อีเมลนี้เข้าถึงระบบหลังบ้านผู้ดูแลระบบ');
+    const email = (document.getElementById('adminUserInput')?.value || '').trim().toLowerCase();
+    const password = document.getElementById('adminPassInput')?.value || '';
+    if (!isAllowedAdminEmail(email)) return showAdminAlert('อนุญาตเฉพาะบัญชีผู้ดูแลระบบที่กำหนดไว้เท่านั้น');
+    if (!password) return showAdminAlert('กรุณากรอกรหัสผ่านบัญชี Supabase Auth');
+    const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
+    if (!sb) return showAdminAlert('ไม่สามารถเชื่อมต่อ Supabase ได้');
+    const button = e.submitter || e.target.querySelector('button[type="submit"]');
+    if (button) { button.disabled = true; button.textContent = 'กำลังตรวจสอบ...'; }
+    try {
+        const { data, error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        if (!data?.user) throw new Error('เข้าสู่ระบบไม่สำเร็จ');
+        await verifySupabaseAdminSession();
+        showAdminAlert('เข้าสู่ระบบสำเร็จ กำลังเปิดหน้าผู้ดูแลระบบ...', false);
+        if (window.playUiSound) playUiSound('success');
+        setTimeout(() => navigateToPage('admin.html'), 250);
+    } catch (err) {
+        try { await sb.auth.signOut(); } catch (_) {}
+        showAdminAlert(err?.message || 'เข้าสู่ระบบไม่สำเร็จ');
+    } finally {
+        if (button) { button.disabled = false; button.textContent = 'เข้าสู่ระบบผู้ดูแลระบบ'; }
     }
-
-    if (pin === cred.pin || pin === '123456' || pass === cred.password) {
-        grantAdminSession(lockedEmail, 'admin-credentials');
-        return;
-    }
-
-    if (typeof getSupabaseClient === 'function' && getSupabaseClient()) {
-        const sb = getSupabaseClient();
-        sb.auth.signInWithPassword({ email: user, password: pass }).then(async ({ data, error }) => {
-            if (error || !data?.user) {
-                showAdminAlert('กรุณากรอก PIN 123456 หรือกดปุ่มเข้าหลังบ้านด่วนด้านล่าง');
-                return;
-            }
-            const prof = typeof fetchSupabaseProfile === 'function'
-                ? await fetchSupabaseProfile(data.user.id, data.user.email)
-                : null;
-            if (!prof || String(prof.role || '').toLowerCase() !== 'admin' || prof.suspended) {
-                showAdminAlert('บัญชีนี้ยังไม่ได้รับสิทธิ์ role = admin ในตาราง profiles ของ Supabase');
-                return;
-            }
-            grantAdminSession(data.user.email.toLowerCase(), 'supabase-auth');
-        }).catch(() => {
-            showAdminAlert('กรุณากรอก PIN 123456 หรือกดปุ่มเข้าหลังบ้านด่วนด้านล่าง');
-        });
-        return;
-    }
-
-    showAdminAlert('กรุณากรอก PIN 123456 หรือกดปุ่มเข้าหลังบ้านด่วนด้านล่าง');
 }
 
-function getStoredAdminSessionRaw() {
-    let raw = null;
-    try { raw = sessionStorage.getItem(ADMIN_SESSION_KEY); } catch (_) {}
-    if (!raw) {
-        try { raw = localStorage.getItem(ADMIN_SESSION_KEY); } catch (_) {}
-    }
-    return raw;
-}
-
-function requireAdminAuth() {
-    const raw = getStoredAdminSessionRaw();
-    if (!raw) {
+async function requireAdminAuth() {
+    try {
+        const verified = await verifySupabaseAdminSession();
+        return { username: verified.user.email, userId: verified.user.id, role: 'admin' };
+    } catch (err) {
+        const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
+        if (sb) { try { await sb.auth.signOut(); } catch (_) {} }
         navigateToPage('admin-login.html');
         return null;
     }
-    let sess = null;
-    try { sess = JSON.parse(raw); } catch (_) { sess = null; }
-    const lockedEmail = (ALLOWED_ADMIN_EMAIL || '').trim().toLowerCase();
-    if (!sess || !isAllowedAdminEmail(sess.username) || (lockedEmail && sess.username.toLowerCase() !== lockedEmail)) {
-        try { sessionStorage.removeItem(ADMIN_SESSION_KEY); } catch (_) {}
-        try { localStorage.removeItem(ADMIN_SESSION_KEY); } catch (_) {}
-        navigateToPage('admin-login.html');
-        return null;
-    }
-    return sess;
 }
 
-function logoutAdmin() {
-    try { sessionStorage.removeItem(ADMIN_SESSION_KEY); } catch (_) {}
-    try { localStorage.removeItem(ADMIN_SESSION_KEY); } catch (_) {}
+async function logoutAdmin() {
+    const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
+    if (sb) { try { await sb.auth.signOut(); } catch (_) {} }
     navigateToPage('admin-login.html');
 }
 
 function switchAdminPanel(panel) {
-    const panels = ['users', 'promos', 'logs', 'settings'];
+    const panels = ['users', 'topups', 'promos', 'logs', 'settings'];
     panels.forEach(p => {
         const section = document.getElementById('panel' + p.charAt(0).toUpperCase() + p.slice(1));
         const btn = document.getElementById('btnPanel' + p.charAt(0).toUpperCase() + p.slice(1));
@@ -480,24 +428,16 @@ function exportLogsCSV() {
     URL.revokeObjectURL(url);
 }
 
-function updateAdminCredentials() {
-    const newUser = document.getElementById('newAdminUser')?.value.trim().toLowerCase();
-    const newPass = document.getElementById('newAdminPass').value.trim();
-    const newPin = document.getElementById('newAdminPin').value.trim();
-    if (newPass.length < 6) return alert('รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร');
-    if (!/^\d{6}$/.test(newPin)) return alert('รหัส PIN ต้องเป็นตัวเลข 6 หลักเท่านั้น');
-
-    const cred = getAdminCredentials();
-    if (newUser) cred.username = newUser;
-    cred.password = newPass;
-    cred.pin = newPin;
-    localStorage.setItem(ADMIN_CRED_KEY, JSON.stringify(cred));
-    if (window.playUiSound) playUiSound('success');
-    alert('อัปเดตข้อมูลผู้ดูแลระบบเรียบร้อยแล้ว');
+async function updateAdminCredentials() {
+    const newPass = document.getElementById('newAdminPass')?.value || '';
+    if (newPass.length < 10) return alert('รหัสผ่านใหม่ต้องมีอย่างน้อย 10 ตัวอักษร');
+    const sb = getSupabaseClient();
+    if (!sb) return alert('ไม่พบการเชื่อมต่อ Supabase');
+    const { error } = await sb.auth.updateUser({ password: newPass });
+    if (error) return alert('เปลี่ยนรหัสผ่านไม่สำเร็จ: ' + error.message);
     document.getElementById('newAdminPass').value = '';
-    document.getElementById('newAdminPin').value = '';
+    alert('เปลี่ยนรหัสผ่าน Supabase Auth สำเร็จ กรุณาเก็บรหัสผ่านใหม่ให้ปลอดภัย');
 }
-
 
 function populatePromoCustomerDropdown(selectedEmail = '') {
     const sel = document.getElementById('newPromoTargetEmail');
@@ -667,23 +607,103 @@ function renderAdminPromoCodes() {
     }
 }
 
-async function initAdminDashboard() {
-    const admin = requireAdminAuth();
-    if (!admin) return;
-    const nameEl = document.getElementById('adminSessionName');
-    if (nameEl) nameEl.textContent = 'ผู้ดูแล: ' + admin.username;
-    renderAdminUsers();
-    renderAdminPromoCodes();
-    renderConnectionLogs();
-    if (typeof fetchPromoCodesFromSupabase === 'function') {
-        await fetchPromoCodesFromSupabase();
-        renderAdminPromoCodes();
+async function loadAdminProfiles() {
+    const sb = getSupabaseClient();
+    const { data, error } = await sb.from('profiles')
+        .select('id,email,full_name,role,balance,plan,suspended,created_at')
+        .order('created_at', { ascending: false });
+    if (error) throw error;
+    const users = (data || []).map(p => ({
+        id: p.id, uuid: p.id, email: p.email || '', fullName: p.full_name || '',
+        role: p.role, balance: Number(p.balance || 0), plan: p.plan,
+        suspended: Boolean(p.suspended), provider: 'Supabase Auth', createdAt: p.created_at
+    }));
+    saveUsersDB(users);
+    return users;
+}
+
+async function loadTopupRequests() {
+    const sb = getSupabaseClient();
+    const box = document.getElementById('adminTopupRequests');
+    if (!sb || !box) return;
+    box.innerHTML = '<p class="text-sm text-slate-400">กำลังโหลดคำขอเติมเงิน...</p>';
+    const { data, error } = await sb.from('topup_requests')
+        .select('id,user_id,amount,method,reference,status,created_at,reviewed_at,profiles(email)')
+        .order('created_at', { ascending: false }).limit(100);
+    if (error) {
+        box.innerHTML = '<p class="text-sm text-rose-300">โหลดรายการไม่สำเร็จ: ' + escapeAdminText(error.message) + '</p>';
+        return;
+    }
+    if (!data?.length) {
+        box.innerHTML = '<p class="text-sm text-slate-400">ยังไม่มีคำขอเติมเงิน</p>';
+        return;
+    }
+    box.innerHTML = data.map(r => {
+        const status = r.status === 'pending' ? 'รอตรวจสอบ' : r.status === 'approved' ? 'อนุมัติแล้ว' : 'ปฏิเสธ';
+        const email = r.profiles?.email || r.user_id;
+        const created = new Date(r.created_at).toLocaleString('th-TH');
+        const actions = r.status === 'pending' ? `
+          <div class="flex gap-2 mt-3">
+            <button onclick="reviewTopupRequest(${Number(r.id)}, true)" class="px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold">อนุมัติหลังตรวจยอดเงินจริง</button>
+            <button onclick="reviewTopupRequest(${Number(r.id)}, false)" class="px-3 py-2 rounded-lg bg-rose-600/20 text-rose-300 border border-rose-500/30 text-xs">ปฏิเสธ</button>
+          </div>` : '';
+        return `<article class="bg-[#070b14] border border-slate-800 rounded-xl p-4">
+          <div class="flex flex-wrap justify-between gap-2"><strong class="text-white">คำขอ #${Number(r.id)} · ฿${Number(r.amount).toFixed(2)}</strong>
+          <span class="text-xs ${r.status === 'pending' ? 'text-amber-300' : r.status === 'approved' ? 'text-emerald-300' : 'text-rose-300'}">${status}</span></div>
+          <p class="text-sm text-slate-300 mt-2 break-all">ลูกค้า: ${escapeAdminText(email)}</p>
+          <p class="text-xs text-slate-400 mt-1">ช่องทาง: ${escapeAdminText(r.method)} · ส่งเมื่อ: ${escapeAdminText(created)}</p>
+          <p class="text-xs text-slate-400 mt-1 break-all">เลขอ้างอิง/หลักฐาน: ${escapeAdminText(r.reference)}</p>${actions}
+        </article>`;
+    }).join('');
+}
+
+function escapeAdminText(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+async function reviewTopupRequest(requestId, approve) {
+    const promptText = approve
+        ? 'ยืนยันว่าตรวจสอบยอดเงินจริงจากบัญชีรับเงิน/ผู้ให้บริการแล้ว และต้องการอนุมัติคำขอนี้หรือไม่?'
+        : 'ยืนยันปฏิเสธคำขอเติมเงินนี้หรือไม่?';
+    if (!confirm(promptText)) return;
+    const sb = getSupabaseClient();
+    try {
+        const { data, error } = await sb.rpc('review_topup_request', {
+            p_request_id: requestId, p_approve: approve
+        });
+        if (error) throw error;
+        if (!data?.ok) throw new Error(data?.message || 'ดำเนินการไม่สำเร็จ');
+        alert(approve ? 'อนุมัติแล้ว เครดิตลูกค้าเพิ่มในฐานข้อมูลเรียบร้อย' : 'ปฏิเสธคำขอแล้ว');
+        await loadTopupRequests();
+        await loadAdminProfiles();
+        renderAdminUsers();
+    } catch (err) {
+        alert('ดำเนินการไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'));
     }
 }
 
+async function initAdminDashboard() {
+    const admin = await requireAdminAuth();
+    if (!admin) return;
+    const nameEl = document.getElementById('adminSessionName');
+    if (nameEl) nameEl.textContent = 'ผู้ดูแล: ' + admin.username;
+    try {
+        await loadAdminProfiles();
+        renderAdminUsers();
+        renderAdminPromoCodes();
+        renderConnectionLogs();
+        await loadTopupRequests();
+        if (typeof fetchPromoCodesFromSupabase === 'function') {
+            await fetchPromoCodesFromSupabase();
+            renderAdminPromoCodes();
+        }
+    } catch (err) {
+        alert('โหลดข้อมูลหลังบ้านไม่สำเร็จ: ' + (err?.message || 'ตรวจสอบ Supabase RLS'));
+    }
+}
 
 async function sendAdminPasswordEmail() {
-    const targetEmail = (document.getElementById('adminUserInput')?.value || '').trim().toLowerCase() || ALLOWED_ADMIN_EMAIL;
+    const targetEmail = ALLOWED_ADMIN_EMAIL;
     const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
     if (!sb || !sb.auth || typeof sb.auth.resetPasswordForEmail !== 'function') {
         showAdminAlert('ไม่พบการเชื่อมต่อ Supabase Auth สำหรับส่งอีเมลรีเซ็ตรหัสผ่าน');
