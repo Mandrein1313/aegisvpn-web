@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="th" class="dark">
+<head>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ตั้งค่าบัญชี — SecureVPN</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="bg-[#070b14] text-slate-200 font-['Prompt'] min-h-screen p-4 sm:p-6">
+    <div class="max-w-xl mx-auto space-y-5">
+        <div class="flex items-center justify-between">
+            <a href="dashboard.html" class="text-sm text-blue-400 hover:underline">← กลับแดชบอร์ด</a>
+            <button type="button" data-sound-toggle onclick="toggleUiSound()" class="px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/70 text-xs transition"></button>
+        </div>
+
+        <div class="bg-[#0d1424] border border-slate-800 p-6 rounded-3xl space-y-4">
+            <h1 class="text-xl font-bold text-white">ข้อมูลบัญชีสมาชิก</h1>
+            <div class="space-y-2.5 text-sm bg-[#070b14] border border-slate-800/80 p-4 rounded-2xl">
+                <div class="flex justify-between"><span class="text-slate-400">Member UUID:</span><span id="accUuid" class="font-mono text-xs text-slate-300"></span></div>
+                <div class="flex justify-between"><span class="text-slate-400">ชื่อแสดงผล:</span><span id="accName" class="text-white font-medium"></span></div>
+                <div class="flex justify-between"><span class="text-slate-400">อีเมล:</span><span id="accEmail" class="text-white font-medium"></span></div>
+                <div class="flex justify-between"><span class="text-slate-400">ช่องทางล็อกอิน:</span><span id="accProvider" class="text-blue-400 font-medium"></span></div>
+                <div class="flex justify-between"><span class="text-slate-400">เครดิตคงเหลือ:</span><span id="accCredit" class="text-emerald-400 font-bold"></span></div>
+            </div>
+        </div>
+
+        <div class="bg-[#0d1424] border border-slate-800 p-6 rounded-3xl space-y-4">
+            <h2 class="text-base font-bold text-white">เปลี่ยนรหัสผ่านบัญชี</h2>
+            <form onsubmit="handleCustomerChangePassword(event)" class="space-y-3">
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">รหัสผ่านใหม่ (อย่างน้อย 6 ตัวอักษร)</label>
+                    <input type="password" id="custNewPass" required placeholder="••••••••" class="w-full px-4 py-2.5 rounded-xl bg-[#070b14] border border-slate-700 text-sm text-white outline-none focus:border-blue-500">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1">ยืนยันรหัสผ่านใหม่</label>
+                    <input type="password" id="custConfirmPass" required placeholder="••••••••" class="w-full px-4 py-2.5 rounded-xl bg-[#070b14] border border-slate-700 text-sm text-white outline-none focus:border-blue-500">
+                </div>
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition">อัปเดตรหัสผ่าน</button>
+            </form>
+        </div>
+
+        <button onclick="logoutUser()" class="w-full py-3 rounded-2xl bg-rose-500/15 text-rose-400 border border-rose-500/30 hover:bg-rose-500/25 font-semibold text-sm transition">
+            ออกจากระบบ
+        </button>
+    </div>
+
+    <script src="js/store.js"></script>
+    <script>
+        const u = requireAuth();
+        if (u) {
+            document.getElementById('accUuid').textContent = u.uuid || 'USR-LOCAL';
+            document.getElementById('accName').textContent = u.fullName || u.email.split('@')[0];
+            document.getElementById('accEmail').textContent = u.email;
+            document.getElementById('accProvider').textContent = u.provider || 'Email';
+            document.getElementById('accCredit').textContent = '฿' + (u.balance || 0).toFixed(2);
+        }
+
+        async function handleCustomerChangePassword(e) {
+            e.preventDefault();
+            const p1 = document.getElementById('custNewPass').value;
+            const p2 = document.getElementById('custConfirmPass').value;
+            if (p1.length < 6) return alert('รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร');
+            if (p1 !== p2) return alert('รหัสผ่านไม่ตรงกัน');
+            const db = getUsersDB();
+            const idx = db.findIndex(item => item.email === u.email);
+            if (idx !== -1) {
+                db[idx].passwordHash = await hashPassword(p1);
+                delete db[idx].password;
+                saveUsersDB(db);
+            }
+            if (window.playUiSound) playUiSound('success');
+            alert('เปลี่ยนรหัสผ่านเรียบร้อยแล้ว');
+            document.getElementById('custNewPass').value = '';
+            document.getElementById('custConfirmPass').value = '';
+        }
+    </script>
+    <script src="js/contact.js"></script>
+    <script src="js/sound.js?v=21"></script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="th" class="dark">
+<head>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ประวัติธุรกรรม — SecureVPN</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="bg-[#070b14] text-slate-200 font-['Prompt'] min-h-screen p-6">
+    <div class="max-w-4xl mx-auto">
+        <a href="dashboard.html" class="text-sm text-blue-400">← กลับแดชบอร์ด</a>
+        <h1 class="text-2xl font-bold text-white mt-4 mb-6">ประวัติการทำรายการ</h1>
+        <div id="historyList" class="space-y-3"></div>
+    </div>
+    <script src="js/store.js"></script>
+    <script>
+        requireAuth();
+        const list = JSON.parse(localStorage.getItem('svpn_history') || '[]');
+        const el = document.getElementById('historyList');
+        el.innerHTML = list.length ? list.map(i => `
+            <div class="bg-[#0d1424] border border-slate-800 p-4 rounded-xl flex justify-between items-center">
+                <div><p class="font-medium text-white">${i.title}</p><p class="text-xs text-slate-400">${i.date}</p></div>
+                <span class="${i.amount >= 0 ? 'text-emerald-400' : 'text-rose-400'} font-semibold">${i.amount >= 0 ? '+' : ''}฿${i.amount}</span>
+            </div>`).join('') : '<p class="text-slate-400">ยังไม่มีประวัติการทำรายการ</p>';
+    </script>
+    <script src="js/contact.js"></script>
+    <script src="js/sound.js?v=21"></script>
+</body>
+</html>

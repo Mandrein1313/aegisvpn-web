@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="th" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard — ระบบหลังบ้าน SecureVPN</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="bg-[#070b14] text-slate-200 font-['Prompt'] min-h-screen">
+    <!-- Admin Topbar -->
+    <nav class="bg-[#0b1121] border-b border-slate-800 px-4 py-3.5 sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/30 text-xs font-bold">ADMIN</span>
+                <span class="font-bold text-white text-lg">SecureVPN Console</span>
+            </div>
+            <div class="flex items-center gap-3 text-sm">
+                <span id="adminSessionName" class="text-slate-400 hidden sm:inline"></span>
+                <a href="index.html" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition">หน้าเว็บหลัก</a>
+                <button onclick="logoutAdmin()" class="px-3 py-1.5 rounded-lg bg-rose-500/15 text-rose-400 border border-rose-500/30 hover:bg-rose-500/25 transition">
+                    ออกจากระบบ Admin
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-7xl mx-auto px-4 py-8 space-y-8">
+        <!-- Stats Cards -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-[#0d1424] border border-slate-800 p-5 rounded-2xl">
+                <p class="text-xs text-slate-400">สมาชิกในระบบ (Local DB)</p>
+                <p id="statTotalUsers" class="text-2xl font-bold text-white mt-1">0</p>
+            </div>
+            <div class="bg-[#0d1424] border border-slate-800 p-5 rounded-2xl">
+                <p class="text-xs text-slate-400">ออเดอร์ / ธุรกรรมทั้งหมด</p>
+                <p id="statTotalOrders" class="text-2xl font-bold text-emerald-400 mt-1">0</p>
+            </div>
+            <div class="bg-[#0d1424] border border-slate-800 p-5 rounded-2xl">
+                <p class="text-xs text-slate-400">เซิร์ฟเวอร์ออนไลน์</p>
+                <p class="text-2xl font-bold text-blue-400 mt-1">4 / 4 Nodes</p>
+            </div>
+            <div class="bg-[#0d1424] border border-slate-800 p-5 rounded-2xl">
+                <p class="text-xs text-slate-400">นโยบายจัดเก็บ Connection Log</p>
+                <p class="text-lg font-bold text-amber-400 mt-1">เปิดใช้งาน (≥ 90 วัน)</p>
+            </div>
+        </div>
+
+        <!-- Tabs Navigation -->
+        <div class="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
+            <button onclick="switchAdminPanel('users')" id="btnPanelUsers" class="px-4 py-2 rounded-xl text-sm font-semibold bg-amber-500 text-slate-950">จัดการสมาชิก & เติมเครดิต</button>
+            <button onclick="switchAdminPanel('promos')" id="btnPanelPromos" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 hover:text-white">สร้างโค้ดเครดิต / โปรโมชั่น</button>
+            <button onclick="switchAdminPanel('logs')" id="btnPanelLogs" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 hover:text-white">Connection Logs (พ.ร.บ.คอมฯ)</button>
+            <button onclick="switchAdminPanel('settings')" id="btnPanelSettings" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 hover:text-white">ตั้งค่ารหัสผ่าน Admin</button>
+        </div>
+
+        <!-- Panel 1: Users Management -->
+        <section id="panelUsers" class="bg-[#0d1424] border border-slate-800 rounded-2xl p-4 sm:p-6 space-y-6">
+            <!-- Create Customer Account Box -->
+            <form onsubmit="adminCreateCustomer(event)" class="bg-[#070b14] border border-slate-800 rounded-2xl p-4 space-y-3">
+                <h3 class="text-sm font-bold text-amber-400">+ สร้างบัญชีลูกค้าใหม่โดย Admin</h3>
+                <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                    <input type="email" id="newCustEmail" required placeholder="อีเมลลูกค้า (เช่น user@mail.com)" class="px-3 py-2 rounded-xl bg-[#0d1424] border border-slate-700 text-xs text-white outline-none focus:border-amber-500">
+                    <input type="password" id="newCustPass" required placeholder="รหัสผ่าน (6 ตัวขึ้นไป)" class="px-3 py-2 rounded-xl bg-[#0d1424] border border-slate-700 text-xs text-white outline-none focus:border-amber-500">
+                    <input type="number" id="newCustBalance" value="0" min="0" placeholder="เครดิตเริ่มต้น (บาท)" class="px-3 py-2 rounded-xl bg-[#0d1424] border border-slate-700 text-xs text-white outline-none focus:border-amber-500">
+                    <select id="newCustPlan" class="px-3 py-2 rounded-xl bg-[#0d1424] border border-slate-700 text-xs text-slate-200 outline-none focus:border-amber-500">
+                        <option value="">ยังไม่กำหนดแพ็กเกจ</option>
+                        <option value="แพ็กเกจ 1 วัน">แพ็กเกจ 1 วัน</option>
+                        <option value="แพ็กเกจ 7 วัน">แพ็กเกจ 7 วัน</option>
+                        <option value="แพ็กเกจ 1 เดือน">แพ็กเกจ 1 เดือน</option>
+                    </select>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition">สร้างบัญชีลูกค้า</button>
+                </div>
+            </form>
+
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-lg font-bold text-white">รายชื่อลูกค้าทั้งหมด</h2>
+                    <p class="text-xs text-slate-400">เพิ่มเครดิต เปลี่ยนแพ็กเกจ ระงับสิทธิ์ หรือลบบัญชีลูกค้าได้ทันที</p>
+                </div>
+                <div class="flex gap-2">
+                    <input type="text" id="userSearchInput" onkeyup="renderAdminUsers()" placeholder="ค้นหาอีเมลหรือแพ็กเกจ..." class="px-3 py-2 rounded-xl bg-[#070b14] border border-slate-700 text-xs text-white outline-none focus:border-amber-500">
+                    <button onclick="renderAdminUsers()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">รีเฟรช</button>
+                </div>
+            </div>
+            <div id="adminUsersMobileCards" class="md:hidden space-y-3"></div>
+            <div class="hidden md:block overflow-x-auto">
+                <table class="w-full text-left text-sm whitespace-nowrap">
+                    <thead class="text-xs text-slate-400 border-b border-slate-800 bg-[#070b14]/60">
+                        <tr>
+                            <th class="py-3 px-3">อีเมลลูกค้า / UUID</th>
+                            <th class="py-3 px-3">ช่องทาง</th>
+                            <th class="py-3 px-3">แพ็กเกจ</th>
+                            <th class="py-3 px-3">ยอดเครดิต</th>
+                            <th class="py-3 px-3">สถานะ</th>
+                            <th class="py-3 px-3 text-right">จัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody id="adminUsersTableBody" class="divide-y divide-slate-800/60"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Panel: Promo / Credit Compensation Codes -->
+        <section id="panelPromos" class="hidden bg-[#0d1424] border border-slate-800 rounded-2xl p-4 sm:p-6 space-y-6">
+            <form onsubmit="adminCreatePromoCode(event)" class="bg-[#070b14] border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-base font-bold text-emerald-400">+ สร้างโค้ดเพิ่มเครดิต (แจกโปรโมชั่น / ชดเชยลูกค้าเติมไม่เข้า)</h3>
+                        <p class="text-xs text-slate-400 mt-0.5">สร้างโค้ดแบบสุ่มหรือตั้งชื่อเอง และเลือกเจาะจงอีเมลลูกค้าที่เติมเงินไม่เข้าได้</p>
+                    </div>
+                    <button type="button" onclick="generateRandomPromoCodeInput()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-emerald-300 font-semibold transition">
+                        สุ่มรหัสโค้ดอัตโนมัติ
+                    </button>
+                </div>
+
+                <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">รหัสโค้ด (เว้นว่างเพื่อสุ่ม)</label>
+                        <input type="text" id="newPromoCode" placeholder="เช่น VIP100 หรือ GIFT50" oninput="this.value = this.value.toUpperCase()"
+                            class="w-full px-3 py-2 rounded-xl bg-[#0d1424] border border-slate-700 text-xs font-mono font-bold text-emerald-300 uppercase outline-none focus:border-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">จำนวนเครดิต (บาท) *</label>
+                        <input type="number" id="newPromoAmount" required min="1" step="1" value="100" placeholder="100"
+                            class="w-full px-3 py-2 rounded-xl bg-[#0d1424] border border-slate-700 text-xs text-white outline-none focus:border-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">จำกัดจำนวนครั้งที่ใช้ได้ *</label>
+                        <input type="number" id="newPromoMaxUses" required min="1" step="1" value="1"
+                            class="w-full px-3 py-2 rounded-xl bg-[#0d1424] border border-slate-700 text-xs text-white outline-none focus:border-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">เจาะจงลูกค้า (กรณีเติมไม่เข้า)</label>
+                        <select id="newPromoTargetEmail" class="w-full px-3 py-2 rounded-xl bg-[#0d1424] border border-slate-700 text-xs text-slate-200 outline-none focus:border-emerald-500">
+                            <option value="">ทุกคนที่ได้รับโค้ด (ทั่วไป)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">หมายเหตุ (เช่น ชดเชยสลิป)</label>
+                        <input type="text" id="newPromoNote" placeholder="โปรเปิดร้าน / ชดเชยเติมไม่เข้า"
+                            class="w-full px-3 py-2 rounded-xl bg-[#0d1424] border border-slate-700 text-xs text-white outline-none focus:border-emerald-500">
+                    </div>
+                </div>
+
+                <div class="flex justify-end">
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm transition">
+                        สร้างโค้ดเครดิต
+                    </button>
+                </div>
+            </form>
+
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-lg font-bold text-white">รายการโค้ดทั้งหมดในระบบ</h2>
+                    <p class="text-xs text-slate-400">กดคัดลอกโค้ดส่งให้ลูกค้าไปกรอกในหน้า "เติมเงิน > กรอกโค้ด" ได้ทันที</p>
+                </div>
+                <button type="button" onclick="renderAdminPromoCodes()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 self-start sm:self-auto">
+                    รีเฟรชรายการโค้ด
+                </button>
+            </div>
+
+            <div id="adminPromosMobileCards" class="md:hidden space-y-3"></div>
+            <div class="hidden md:block overflow-x-auto">
+                <table class="w-full text-left text-xs whitespace-nowrap">
+                    <thead class="text-slate-400 border-b border-slate-800 bg-[#070b14]/60">
+                        <tr>
+                            <th class="py-3 px-3">รหัสโค้ด</th>
+                            <th class="py-3 px-3">เครดิต</th>
+                            <th class="py-3 px-3">สิทธิ์ลูกค้า</th>
+                            <th class="py-3 px-3">ใช้ไปแล้ว / สูงสุด</th>
+                            <th class="py-3 px-3">หมายเหตุ</th>
+                            <th class="py-3 px-3">สถานะ</th>
+                            <th class="py-3 px-3 text-right">จัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody id="adminPromosTableBody" class="divide-y divide-slate-800/60"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Panel 2: Connection Logs -->
+        <section id="panelLogs" class="hidden bg-[#0d1424] border border-slate-800 rounded-2xl p-4 sm:p-6 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-lg font-bold text-white">บันทึกการเชื่อมต่อ (Connection Log ≥ 90 วัน)</h2>
+                    <p class="text-xs text-slate-400">บันทึกข้อมูลระบุตัวตน, เวลาเริ่ม-สิ้นสุด, Client IP/Port, Server IP/Port, Protocol และปริมาณข้อมูล</p>
+                </div>
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <input type="text" id="logSearchInput" onkeyup="renderConnectionLogs()" placeholder="ค้นหาอีเมล, IP, Session..."
+                        class="px-3.5 py-2 rounded-xl bg-[#070b14] border border-slate-700 text-sm text-white outline-none focus:border-amber-500">
+                    <button onclick="exportLogsCSV()" class="px-3.5 py-2 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 text-xs font-semibold whitespace-nowrap">
+                        ส่งออก CSV
+                    </button>
+                </div>
+            </div>
+
+            <!-- Mobile Card View (Visible on < md) -->
+            <div id="adminLogsMobileCards" class="md:hidden space-y-3"></div>
+
+            <!-- Desktop Table View (Visible on >= md) -->
+            <div class="hidden md:block overflow-x-auto">
+                <table class="w-full text-left text-xs whitespace-nowrap">
+                    <thead class="text-slate-400 border-b border-slate-800 bg-[#070b14]/60">
+                        <tr>
+                            <th class="py-3 px-3">Session ID</th>
+                            <th class="py-3 px-3">บัญชีผู้ใช้ / Auth</th>
+                            <th class="py-3 px-3">เวลาเชื่อมต่อ (เริ่ม - สิ้นสุด)</th>
+                            <th class="py-3 px-3">Client IP : Port</th>
+                            <th class="py-3 px-3">Server Node : Port</th>
+                            <th class="py-3 px-3">โปรโตคอล</th>
+                            <th class="py-3 px-3">รับ / ส่ง (Data)</th>
+                            <th class="py-3 px-3">สถานะ</th>
+                        </tr>
+                    </thead>
+                    <tbody id="adminLogsTableBody" class="divide-y divide-slate-800/60 font-mono"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Panel 3: Admin Security Settings -->
+        <section id="panelSettings" class="hidden bg-[#0d1424] border border-slate-800 rounded-2xl p-6 max-w-lg space-y-4">
+            <h2 class="text-lg font-bold text-white">เปลี่ยนรหัสผ่านและ PIN ของผู้ดูแลระบบ</h2>
+            <p class="text-xs text-slate-400">การตั้งค่านี้จะบันทึกลงในเบราว์เซอร์ปัจจุบันเพื่อใช้ล็อกอินครั้งถัดไป</p>
+            <div>
+                <label class="block text-xs text-slate-300 mb-1">อีเมล / Username Admin ใหม่ (เว้นว่างหากไม่เปลี่ยน)</label>
+                <input type="text" id="newAdminUser" placeholder="kk0830582814@gmail.com" class="w-full px-4 py-2.5 rounded-xl bg-[#070b14] border border-slate-700 text-sm text-white">
+            </div>
+            <div>
+                <label class="block text-xs text-slate-300 mb-1">รหัสผ่าน Admin ใหม่</label>
+                <input type="password" id="newAdminPass" placeholder="อย่างน้อย 6 ตัวอักษร" class="w-full px-4 py-2.5 rounded-xl bg-[#070b14] border border-slate-700 text-sm text-white">
+            </div>
+            <div>
+                <label class="block text-xs text-slate-300 mb-1">รหัส PIN ใหม่ (ตัวเลข 6 หลัก)</label>
+                <input type="text" id="newAdminPin" maxlength="6" placeholder="เช่น 654321" class="w-full px-4 py-2.5 rounded-xl bg-[#070b14] border border-slate-700 text-sm text-white font-mono">
+            </div>
+            <button onclick="updateAdminCredentials()" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm">บันทึกการเปลี่ยนแปลง</button>
+        </section>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/store.js?v=16"></script>
+    <script src="js/admin.js?v=16"></script>
+    <script>
+        initAdminDashboard();
+    </script>
+    <script src="js/sound.js?v=21"></script>
+</body>
+</html>

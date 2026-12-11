@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="th" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>เติมเงิน TrueMoney Wallet & QR พร้อมเพย์ — SecureVPN</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="bg-[#070b14] text-slate-200 font-['Prompt'] min-h-screen pb-20 md:pb-10">
+    <!-- Top Navbar -->
+    <nav class="sticky top-0 z-50 bg-[#070b14]/95 backdrop-blur-md border-b border-slate-800/80 px-4 py-3">
+        <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
+            <a href="dashboard.html" class="inline-flex items-center gap-1 text-xs sm:text-sm text-slate-300 hover:text-white transition">
+                <span>&lt; กลับหน้าหลัก</span>
+            </a>
+            <div class="flex items-center gap-2">
+                <button type="button" data-sound-toggle onclick="toggleUiSound()" class="px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/70 text-xs transition" aria-label="สลับเสียงกดปุ่ม"></button>
+                <span id="navTopupCredit" class="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-xs font-bold">฿0.00</span>
+                <button type="button" onclick="logoutUser()" class="px-3 py-1 rounded-full bg-rose-500/15 text-rose-400 border border-rose-500/30 hover:bg-rose-500/25 text-xs font-medium transition">
+                    ออก
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-xl mx-auto px-4 pt-5 space-y-4">
+        <!-- Top Channel Switcher -->
+        <div class="grid grid-cols-2 gap-2.5">
+            <button type="button" id="btnTabPromptPay" onclick="switchPaymentMethod('promptpay')"
+                class="py-3 px-3 rounded-2xl text-xs sm:text-sm font-semibold bg-[#0d1424] text-slate-300 border border-slate-800 hover:border-sky-500/50 transition flex items-center justify-center gap-1.5">
+                <span>QR พร้อมเพย์</span>
+            </button>
+            <button type="button" id="btnTabTrueMoney" onclick="switchPaymentMethod('truemoney')"
+                class="py-3 px-3 rounded-2xl text-xs sm:text-sm font-bold bg-[#141a29] text-white border border-orange-500 shadow-[0_0_20px_rgba(249,115,22,0.22)] transition flex items-center justify-center gap-1.5">
+                <span class="w-5 h-5 rounded-md bg-orange-500 text-white font-extrabold text-[11px] flex items-center justify-center shrink-0">tm</span>
+                <span class="truncate">TrueMoney</span>
+            </button>
+        </div>
+
+        <!-- Main Top-up Card -->
+        <div id="mainTopupCard" class="bg-[#0b1221] border border-slate-800/90 rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xl">
+            <!-- Header -->
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <h1 id="payMethodHeading" class="text-xl sm:text-2xl font-bold text-white">เติมเงิน TrueMoney Wallet</h1>
+                    <p id="payMethodSub" class="text-xs sm:text-sm text-slate-400 mt-0.5">เติมเงินง่าย ได้เครดิตทันที 24 ชม.</p>
+                </div>
+                <div id="tmBrandBadge" class="bg-white text-slate-900 px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow shrink-0">
+                    <span class="w-5 h-5 rounded bg-gradient-to-tr from-red-600 to-orange-500 text-white font-bold text-xs flex items-center justify-center">W</span>
+                    <div class="leading-none text-left">
+                        <div class="text-[11px] font-extrabold text-orange-600">true money</div>
+                        <div class="text-[9px] font-semibold text-slate-600">wallet</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Current Credit Box -->
+            <div class="px-4 py-3.5 rounded-2xl bg-[#090f1d] border border-slate-800/90 flex items-center justify-between">
+                <span class="text-xs sm:text-sm text-slate-300">เครดิตปัจจุบันของคุณ:</span>
+                <span id="topupCurrentCredit" class="text-base sm:text-lg font-bold text-emerald-400">฿0.00</span>
+            </div>
+
+            <!-- Amount Input & Quick Chips -->
+            <div id="amountInputSection" class="space-y-2.5">
+                <label class="block text-xs sm:text-sm text-slate-300">ระบุจำนวนเงิน (บาท)</label>
+                <div class="relative flex items-center bg-[#090f1d] border border-slate-700/80 focus-within:border-orange-500 rounded-2xl overflow-hidden">
+                    <input type="number" id="topupAmount" value="100" min="10" step="1" oninput="refreshQrCode()"
+                        class="w-24 sm:w-28 px-3.5 py-3 bg-[#0e1628] border-r border-slate-800 text-white text-sm sm:text-base font-bold text-center outline-none">
+                    <input type="text" id="amountHintDisplay" readonly value="กรอกจำนวนเงิน (ขั้นต่ำ 10 บาท)"
+                        class="flex-1 px-3.5 py-3 bg-transparent text-xs sm:text-sm text-slate-400 outline-none truncate">
+                    <span class="pr-4 text-slate-300 font-semibold text-sm">฿</span>
+                </div>
+
+                <div class="grid grid-cols-5 gap-1.5 sm:gap-2 pt-0.5">
+                    <button type="button" onclick="setQuickAmount(50)" class="py-2 rounded-xl bg-[#0e1628] hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-200 transition">฿50</button>
+                    <button type="button" onclick="setQuickAmount(100)" class="py-2 rounded-xl bg-[#0e1628] hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-200 transition">฿100</button>
+                    <button type="button" onclick="setQuickAmount(300)" class="py-2 rounded-xl bg-[#0e1628] hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-200 transition">฿300</button>
+                    <button type="button" onclick="setQuickAmount(500)" class="py-2 rounded-xl bg-[#0e1628] hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-200 transition">฿500</button>
+                    <button type="button" onclick="setQuickAmount(1000)" class="py-2 rounded-xl bg-[#0e1628] hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-200 transition">฿1,000</button>
+                </div>
+            </div>
+
+            <!-- TrueMoney Gift Voucher Section -->
+            <div id="tmModesSection" class="space-y-3">
+                <div class="rounded-2xl bg-[#090f1d] border border-slate-800 p-4 space-y-2.5">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-4 h-4 rounded-full border-2 border-orange-500 flex items-center justify-center shrink-0">
+                            <span class="w-2 h-2 rounded-full bg-orange-500"></span>
+                        </span>
+                        <span class="text-xs sm:text-sm font-semibold text-white">เติมด้วยซองอั่งเปา TrueMoney (Gift Voucher)</span>
+                    </div>
+                    <div class="pl-6">
+                        <input type="text" id="tmVoucherUrl" placeholder="https://gift.truemoney.com/campaign/?v=..."
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-[#0e1628] border border-slate-800 focus:border-orange-500 text-xs text-white placeholder-slate-500 outline-none">
+                    </div>
+                </div>
+            </div>
+
+            <!-- PromptPay QR Box (Visible when PromptPay tab is selected) -->
+            <div id="promptPaySection" class="hidden rounded-2xl bg-[#090f1d] border border-slate-800 p-4 flex flex-col items-center text-center space-y-3">
+                <div class="w-full flex items-center justify-between text-xs">
+                    <span class="font-bold text-sky-400">THAI QR PROMPTPAY</span>
+                    <span class="text-slate-400">หมดอายุใน <span id="qrTimer" class="font-mono text-amber-400">10:00</span></span>
+                </div>
+                <div class="bg-white p-3 rounded-2xl">
+                    <div id="qrCanvasBox" class="flex items-center justify-center"></div>
+                </div>
+                <div class="text-xs text-slate-400">พร้อมเพย์: <span id="ppNumberText" class="font-mono text-white font-semibold">0812345678</span> • ยอดชำระ <span id="qrAmountLabel" class="text-emerald-400 font-bold">฿100.00</span></div>
+            </div>
+
+
+            <!-- Reference / Slip Input -->
+            <div id="slipRefSection">
+                <label for="slipRefInput" class="block text-xs sm:text-sm text-slate-200 mb-1.5">เลขที่อ้างอิงการโอน / ลิงก์ซองอั่งเปา</label>
+                <input type="text" id="slipRefInput" placeholder="กรอกเลขที่อ้างอิง 14 หลัก หรือ วางลิงก์ซองอั่งเปาที่นี่"
+                    class="w-full px-4 py-3 rounded-2xl bg-[#090f1d] border border-slate-800 focus:border-orange-500 text-xs sm:text-sm text-white placeholder-slate-500 outline-none">
+            </div>
+
+            <!-- Confirm Button -->
+            <button type="button" id="btnSubmitTopup" onclick="submitTopup()"
+                class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white font-bold text-sm sm:text-base shadow-lg shadow-orange-500/25 transition active:scale-[0.99]">
+                ยืนยันการเติมเงิน
+            </button>
+
+            <!-- Helper Note -->
+            <p id="topupHelperNote" class="text-[11px] sm:text-xs text-slate-400 leading-relaxed">
+                ข้อแนะนำ: เมื่อโอนเงินเสร็จแล้ว กรุณานำเลขที่อ้างอิงหรือสลิปมากรอกเพื่อยืนยัน ยอดเงินจะเข้าทันที
+            </p>
+        </div>
+    </main>
+
+    <!-- Mobile Bottom Navigation Bar -->
+    <div class="md:hidden fixed bottom-0 inset-x-0 z-50 bg-[#0b1326]/95 backdrop-blur-lg border-t border-slate-800 px-2 py-2">
+        <div class="grid grid-cols-5 text-[11px] text-center">
+            <a href="index.html" class="flex flex-col items-center gap-1 text-slate-400 hover:text-white py-1">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+                <span>หน้าแรก</span>
+            </a>
+            <a href="dashboard.html" class="flex flex-col items-center gap-1 text-slate-400 hover:text-white py-1">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+                <span>แดชบอร์ด</span>
+            </a>
+            <a href="packages.html" class="flex flex-col items-center gap-1 text-slate-400 hover:text-white py-1">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
+                <span>แพ็กเกจ</span>
+            </a>
+            <a href="topup.html" class="flex flex-col items-center gap-1 text-orange-400 font-semibold py-1">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/></svg>
+                <span>เติมเงิน</span>
+            </a>
+            <a href="account.html" class="flex flex-col items-center gap-1 text-slate-400 hover:text-white py-1">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+                <span>บัญชี</span>
+            </a>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/store.js"></script>
+    <script>
+        const PROMPTPAY_ID = '0812345678'; // แก้ไขเป็นเบอร์พร้อมเพย์จริง
+        const user = requireAuth();
+        let paymentMethod = 'truemoney'; // 'truemoney' | 'promptpay'
+        let currentRef = 'TM-' + Math.floor(100000 + Math.random() * 900000);
+        let remainingSec = 600;
+
+        if (user) {
+            const balStr = '฿' + Number(user.balance || 0).toFixed(2);
+            document.getElementById('topupCurrentCredit').textContent = balStr;
+            document.getElementById('navTopupCredit').textContent = balStr;
+        }
+        document.getElementById('ppNumberText').textContent = PROMPTPAY_ID;
+
+        function switchPaymentMethod(method) {
+            paymentMethod = method;
+            const btnPp = document.getElementById('btnTabPromptPay');
+            const btnTm = document.getElementById('btnTabTrueMoney');
+            const heading = document.getElementById('payMethodHeading');
+            const sub = document.getElementById('payMethodSub');
+            const tmBadge = document.getElementById('tmBrandBadge');
+            const amountSec = document.getElementById('amountInputSection');
+            const tmModes = document.getElementById('tmModesSection');
+            const ppSec = document.getElementById('promptPaySection');
+            const slipSec = document.getElementById('slipRefSection');
+            const submitBtn = document.getElementById('btnSubmitTopup');
+            const helperNote = document.getElementById('topupHelperNote');
+
+            const inactiveCls = 'py-3 px-2.5 rounded-2xl text-xs sm:text-sm font-semibold bg-[#0d1424] text-slate-300 border border-slate-800 hover:border-slate-600 transition flex items-center justify-center gap-1.5';
+            btnPp.className = inactiveCls;
+            btnTm.className = inactiveCls;
+
+            if (method === 'promptpay') {
+                btnPp.className = 'py-3 px-2.5 rounded-2xl text-xs sm:text-sm font-bold bg-[#141a29] text-white border border-sky-500 shadow-[0_0_20px_rgba(14,165,233,0.22)] transition flex items-center justify-center gap-1.5';
+                heading.textContent = 'เติมเงิน QR พร้อมเพย์';
+                sub.textContent = 'สแกน QR ด้วยแอปธนาคารหรือทรูมันนี่ได้ทันที';
+                tmBadge.classList.add('hidden');
+                amountSec.classList.remove('hidden');
+                tmModes.classList.add('hidden');
+                ppSec.classList.remove('hidden');
+                slipSec.classList.remove('hidden');
+                submitBtn.textContent = 'ยืนยันการเติมเงิน';
+                submitBtn.className = 'w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-sm sm:text-base shadow-lg shadow-sky-500/25 transition active:scale-[0.99]';
+                helperNote.textContent = 'ข้อแนะนำ: เมื่อโอนเงินเสร็จแล้ว กรุณานำเลขที่อ้างอิงหรือสลิปมากรอกเพื่อยืนยัน ยอดเงินจะเข้าทันที';
+                refreshQrCode();
+            } else {
+                btnTm.className = 'py-3 px-2.5 rounded-2xl text-xs sm:text-sm font-bold bg-[#141a29] text-white border border-orange-500 shadow-[0_0_20px_rgba(249,115,22,0.22)] transition flex items-center justify-center gap-1.5';
+                heading.textContent = 'เติมเงิน TrueMoney Wallet';
+                sub.textContent = 'เติมเงินง่าย ได้เครดิตทันที 24 ชม.';
+                tmBadge.classList.remove('hidden');
+                amountSec.classList.remove('hidden');
+                tmModes.classList.remove('hidden');
+                ppSec.classList.add('hidden');
+                slipSec.classList.remove('hidden');
+                submitBtn.textContent = 'ยืนยันการเติมเงิน';
+                submitBtn.className = 'w-full py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white font-bold text-sm sm:text-base shadow-lg shadow-orange-500/25 transition active:scale-[0.99]';
+                helperNote.textContent = 'ข้อแนะนำ: เมื่อโอนเงินเสร็จแล้ว กรุณานำเลขที่อ้างอิงหรือสลิปมากรอกเพื่อยืนยัน ยอดเงินจะเข้าทันที';
+            }
+        }
+
+        function crc16(str) {
+            let crc = 0xFFFF;
+            for (let i = 0; i < str.length; i++) {
+                crc ^= str.charCodeAt(i) << 8;
+                for (let j = 0; j < 8; j++) {
+                    crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
+                }
+            }
+            return (crc & 0xFFFF).toString(16).toUpperCase().padStart(4, '0');
+        }
+
+        function tlv(id, val) {
+            return id + String(val.length).padStart(2, '0') + val;
+        }
+
+        function buildPromptPayPayload(mobileOrId, amount) {
+            const cleanId = mobileOrId.replace(/[^0-9]/g, '');
+            const formattedTarget = cleanId.startsWith('0') && cleanId.length === 10
+                ? '0066' + cleanId.slice(1)
+                : cleanId;
+            const merchantAccount = tlv('00', 'A000000677010111') + tlv('01', formattedTarget);
+            const amtStr = Number(amount).toFixed(2);
+            const rawWithoutCrc =
+                tlv('00', '01') +
+                tlv('01', '12') +
+                tlv('29', merchantAccount) +
+                tlv('53', '764') +
+                tlv('54', amtStr) +
+                tlv('58', 'TH') +
+                '6304';
+            return rawWithoutCrc + crc16(rawWithoutCrc);
+        }
+
+        function refreshQrCode() {
+            const amtVal = parseFloat(document.getElementById('topupAmount').value);
+            const validAmt = (!isNaN(amtVal) && amtVal >= 10) ? amtVal : 100;
+            const lbl = document.getElementById('qrAmountLabel');
+            if (lbl) lbl.textContent = '฿' + validAmt.toFixed(2);
+
+            const box = document.getElementById('qrCanvasBox');
+            if (!box) return;
+            box.innerHTML = '';
+            new QRCode(box, {
+                text: buildPromptPayPayload(PROMPTPAY_ID, validAmt),
+                width: 176,
+                height: 176,
+                colorDark: '#070b14',
+                colorLight: '#ffffff',
+                correctLevel: QRCode.CorrectLevel.M
+            });
+        }
+
+        function setQuickAmount(val) {
+            if (window.playUiSound) playUiSound('soft');
+            document.getElementById('topupAmount').value = val;
+            refreshQrCode();
+        }
+
+        setInterval(() => {
+            if (remainingSec > 0) remainingSec--;
+            const m = String(Math.floor(remainingSec / 60)).padStart(2, '0');
+            const s = String(remainingSec % 60).padStart(2, '0');
+            const el = document.getElementById('qrTimer');
+            if (el) el.textContent = `${m}:${s}`;
+        }, 1000);
+
+        function showPromoFeedback(msg, isError = true) {
+            const box = document.getElementById('promoFeedbackBox');
+            if (!box) return;
+            box.textContent = msg;
+            box.className = isError
+                ? 'p-3.5 rounded-2xl text-xs sm:text-sm border bg-rose-500/10 border-rose-500/30 text-rose-300'
+                : 'p-3.5 rounded-2xl text-xs sm:text-sm border bg-emerald-500/10 border-emerald-500/30 text-emerald-300';
+            box.classList.remove('hidden');
+        }
+
+        async function redeemPromoCode() {
+            const inputEl = document.getElementById('promoCodeInput');
+            const submitBtn = document.getElementById('btnSubmitTopup');
+            const rawCode = (inputEl?.value || '').trim().toUpperCase();
+            if (!rawCode) {
+                return showPromoFeedback('กรุณากรอกโค้ดโปรโมชั่นก่อนกดยืนยัน');
+            }
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'กำลังตรวจสอบโค้ด...';
+            }
+
+            const res = await redeemPromoCodeUnified(rawCode, user);
+
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'ใช้โค้ดเพิ่มเครดิตทันที';
+            }
+
+            if (!res.ok) {
+                return showPromoFeedback(res.message || 'ไม่สามารถใช้โค้ดนี้ได้');
+            }
+
+            const balStr = '฿' + Number(user.balance || 0).toFixed(2);
+            document.getElementById('topupCurrentCredit').textContent = balStr;
+            document.getElementById('navTopupCredit').textContent = balStr;
+            if (inputEl) inputEl.value = '';
+            if (window.playUiSound) playUiSound('success');
+            showPromoFeedback('ใช้โค้ด ' + res.code + ' สำเร็จ! เพิ่มเครดิต +฿' + Number(res.amount).toFixed(2) + ' เข้าบัญชีเรียบร้อยแล้ว', false);
+        }
+
+        function submitTopup() {
+            if (paymentMethod === 'promocode') {
+                return redeemPromoCode();
+            }
+            const amt = parseFloat(document.getElementById('topupAmount').value);
+            if (!amt || amt < 10) return alert('กรุณาระบุจำนวนเงินขั้นต่ำ 10 บาทขึ้นไป');
+            const refInput = document.getElementById('slipRefInput').value.trim();
+            const voucherInput = document.getElementById('tmVoucherUrl').value.trim();
+            let label = '';
+
+            if (paymentMethod === 'truemoney') {
+                const link = voucherInput || refInput;
+                if (!link) return alert('กรุณาวางลิงก์ซองอั่งเปา TrueMoney ก่อนยืนยัน');
+                label = `เติมเงิน TrueMoney ซองอั่งเปา (${currentRef})`;
+            } else {
+                label = `เติมเงิน QR พร้อมเพย์` + (refInput ? ` [อ้างอิง: ${refInput}]` : '');
+            }
+
+            user.balance = (Number(user.balance) || 0) + amt;
+            saveUserSession(user);
+            addHistoryItem(label, amt);
+            if (window.playUiSound) playUiSound('success');
+            alert('เติมเงินสำเร็จ ฿' + amt.toFixed(2));
+            window.location.href = 'dashboard.html';
+        }
+
+        refreshQrCode();
+    </script>
+    <script src="js/contact.js"></script>
+    <script src="js/sound.js?v=21"></script>
+</body>
+</html>

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="th" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>แพ็กเกจ VPN — SecureVPN</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="bg-[#070b14] text-slate-200 font-['Prompt'] min-h-screen">
+    <nav class="bg-[#0b1326] border-b border-slate-800 px-4 py-4">
+        <div class="max-w-6xl mx-auto flex items-center justify-between">
+            <a href="index.html" class="text-lg font-bold text-white">SecureVPN</a>
+            <div class="flex items-center gap-3 sm:gap-4 text-sm">
+                <a href="index.html" class="text-slate-300 hover:text-white">หน้าหลัก</a>
+                <a href="dashboard.html" class="text-slate-300 hover:text-white">แดชบอร์ด</a>
+                <a href="topup.html" class="text-slate-300 hover:text-white">เติมเงิน</a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-6xl mx-auto px-4 py-12">
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-bold text-white">เลือกแพ็กเกจที่เหมาะกับคุณ</h1>
+            <p class="text-slate-400 mt-2">รองรับทุกอุปกรณ์ ทั้ง iOS, Android, Windows และ macOS</p>
+        </div>
+
+        <!-- Carrier Promo Guide -->
+        <div class="mb-8 bg-[#0d1424] border border-slate-800 rounded-2xl p-4 sm:p-5">
+            <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+                <h2 class="text-sm sm:text-base font-bold text-white">โปรเน็ตที่รองรับในแต่ละค่าย (เลือกได้ในแต่ละแพ็กเกจ)</h2>
+                <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30">รองรับ AIS • True • DTAC • NT</span>
+            </div>
+            <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <div class="p-3 rounded-xl bg-[#070b14] border border-emerald-500/25">
+                    <p class="font-bold text-emerald-400 mb-1">AIS (วัน-ทู-คอล / รายเดือน)</p>
+                    <p class="text-slate-300 leading-relaxed">แนะนำโปรเน็ตไม่ลดสปีด / เหมาเหมา และโปรเสริมโซเชียลหรือเล่นเกม</p>
+                </div>
+                <div class="p-3 rounded-xl bg-[#070b14] border border-rose-500/25">
+                    <p class="font-bold text-rose-400 mb-1">TrueMove H</p>
+                    <p class="text-slate-300 leading-relaxed">แนะนำโปรเน็ตไม่ลดสปีด / เต็มสปีด และโปรเสริมโซเชียลหรือ TrueID</p>
+                </div>
+                <div class="p-3 rounded-xl bg-[#070b14] border border-sky-500/25">
+                    <p class="font-bold text-sky-400 mb-1">DTAC</p>
+                    <p class="text-slate-300 leading-relaxed">แนะนำโปรเน็ตไม่ลดสปีด / เน็ตคงเหลือ และโปรเสริมโซเชียลหรือเกมมิ่ง</p>
+                </div>
+                <div class="p-3 rounded-xl bg-[#070b14] border border-amber-500/25">
+                    <p class="font-bold text-amber-400 mb-1">NT / Finn Mobile</p>
+                    <p class="text-slate-300 leading-relaxed">แนะนำซิมเทพ / เน็ตไม่จำกัด และเน็ตบ้าน Wi-Fi หรือ Hotspot ทั่วไป</p>
+                </div>
+            </div>
+            <div class="mt-3.5 pt-3.5 border-t border-slate-800/80 grid sm:grid-cols-2 gap-3 text-xs">
+                <div class="p-3 rounded-xl bg-blue-500/10 border border-blue-500/25">
+                    <p class="font-bold text-blue-300 mb-1">⚡ WireGuard (UDP 51820) — เหมาะกับเน็ตทั่วไป / ไม่ลดสปีด</p>
+                    <p class="text-slate-300 leading-relaxed">วิ่งเต็มสปีด ปิงต่ำที่สุด เสถียรและประหยัดแบต เหมาะสำหรับโปรเน็ตไม่ลดสปีด, ซิมเทพ, เน็ตบ้าน Wi-Fi และการเล่นเกม/ดูวิดีโอทั่วไป</p>
+                </div>
+                <div class="p-3 rounded-xl bg-purple-500/10 border border-purple-500/25">
+                    <p class="font-bold text-purple-300 mb-1">🛡️ V2Ray VLESS / SSH (Host & SNI) — เหมาะกับโปรเสริมเฉพาะทาง</p>
+                    <p class="text-slate-300 leading-relaxed">รองรับการกำหนดค่า Host / SNI และ HTTP Proxy เหมาะสำหรับโปรเสริมโซเชียล, โปรเกมมิ่งเฉพาะแอป หรือเครือข่ายที่ต้องการปรับเส้นทางเชื่อมต่อ</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid md:grid-cols-3 gap-6">
+            <div class="bg-[#0d1424] border border-slate-800 rounded-2xl p-6 flex flex-col justify-between">
+                <div>
+                    <h3 class="text-xl font-bold text-white">แพ็กเกจ 1 วัน</h3>
+                    <p class="text-3xl font-bold text-blue-400 my-4">฿19 <span class="text-sm text-slate-400 font-normal">/ 1 วัน</span></p>
+                    <ul class="space-y-2.5 text-sm text-slate-300 mb-6">
+                        <li>✓ ความเร็วไม่จำกัด (10 Gbps Node)</li>
+                        <li>✓ เชื่อมต่อได้ 2 อุปกรณ์พร้อมกัน</li>
+                        <li>✓ เซิร์ฟเวอร์ไทยและสิงคโปร์</li>
+                    </ul>
+                </div>
+                                <div class="mb-4 space-y-2">
+                    <label class="block text-xs font-semibold text-slate-300">เลือกค่ายมือถือ / โปรเน็ตที่ใช้งาน</label>
+                    <select id="carrier-1d" onchange="updateCarrierTip('carrier-1d')" class="w-full bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-100 focus:border-blue-500 outline-none">
+                        <option value="AIS — โปรเสริม Social / เล่นเกมไม่จำกัด">AIS — โปรเสริม Social / เล่นเกมไม่จำกัด</option>
+                        <option value="AIS — โปรเน็ตไม่ลดสปีด / เหมาเหมา">AIS — โปรเน็ตไม่ลดสปีด / เหมาเหมา</option>
+                        <option value="True — โปรเสริม TrueID / โซเชียลไม่อั้น">True — โปรเสริม TrueID / โซเชียลไม่อั้น</option>
+                        <option value="True — โปรเน็ตไม่ลดสปีด / เน็ตเต็มสปีด">True — โปรเน็ตไม่ลดสปีด / เน็ตเต็มสปีด</option>
+                        <option value="DTAC — โปรเสริมโซเชียล / เกมมิ่งไม่อั้น">DTAC — โปรเสริมโซเชียล / เกมมิ่งไม่อั้น</option>
+                        <option value="DTAC — โปรเน็ตไม่ลดสปีด / เน็ตคงเหลือ">DTAC — โปรเน็ตไม่ลดสปีด / เน็ตคงเหลือ</option>
+                        <option value="NT / Finn Mobile — เน็ตทั่วไป">NT / Finn Mobile — เน็ตทั่วไป</option>
+                    </select>
+                    <p id="carrier-1d-tip" class="text-[11px] text-sky-300/90 bg-sky-500/10 border border-sky-500/20 rounded-lg px-2.5 py-1.5 leading-relaxed">
+                        คำแนะนำ AIS: เหมาะกับโปรเน็ตไม่ลดสปีด/เหมาเหมา หรือโปรเสริมโซเชียล/เกม เลือกโหนดไทยหรือสิงคโปร์เพื่อลด Ping
+                    </p>
+                </div>
+                <button onclick="buyPlan('แพ็กเกจ 1 วัน', 19, 'carrier-1d')" class="w-full py-3 rounded-xl bg-slate-800 hover:bg-blue-600 text-white font-semibold transition">สั่งซื้อแพ็กเกจ</button>
+            </div>
+
+            <div class="bg-[#0d1424] border border-slate-800 rounded-2xl p-6 flex flex-col justify-between">
+                <div>
+                    <h3 class="text-xl font-bold text-white">แพ็กเกจ 7 วัน</h3>
+                    <p class="text-3xl font-bold text-blue-400 my-4">฿59 <span class="text-sm text-slate-400 font-normal">/ 7 วัน</span></p>
+                    <ul class="space-y-2.5 text-sm text-slate-300 mb-6">
+                        <li>✓ ความเร็วไม่จำกัด (10 Gbps Node)</li>
+                        <li>✓ เชื่อมต่อได้ 3 อุปกรณ์พร้อมกัน</li>
+                        <li>✓ เซิร์ฟเวอร์ทุกประเทศ + เส้นทางลด Ping</li>
+                    </ul>
+                </div>
+                                <div class="mb-4 space-y-2">
+                    <label class="block text-xs font-semibold text-slate-300">เลือกค่ายมือถือ / โปรเน็ตที่ใช้งาน</label>
+                    <select id="carrier-7d" onchange="updateCarrierTip('carrier-7d')" class="w-full bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-100 focus:border-blue-500 outline-none">
+                        <option value="AIS — โปรเสริม Social / เล่นเกมไม่จำกัด">AIS — โปรเสริม Social / เล่นเกมไม่จำกัด</option>
+                        <option value="AIS — โปรเน็ตไม่ลดสปีด / เหมาเหมา">AIS — โปรเน็ตไม่ลดสปีด / เหมาเหมา</option>
+                        <option value="True — โปรเสริม TrueID / โซเชียลไม่อั้น">True — โปรเสริม TrueID / โซเชียลไม่อั้น</option>
+                        <option value="True — โปรเน็ตไม่ลดสปีด / เน็ตเต็มสปีด">True — โปรเน็ตไม่ลดสปีด / เน็ตเต็มสปีด</option>
+                        <option value="DTAC — โปรเสริมโซเชียล / เกมมิ่งไม่อั้น">DTAC — โปรเสริมโซเชียล / เกมมิ่งไม่อั้น</option>
+                        <option value="DTAC — โปรเน็ตไม่ลดสปีด / เน็ตคงเหลือ">DTAC — โปรเน็ตไม่ลดสปีด / เน็ตคงเหลือ</option>
+                        <option value="NT / Finn Mobile — เน็ตทั่วไป">NT / Finn Mobile — เน็ตทั่วไป</option>
+                    </select>
+                    <p id="carrier-7d-tip" class="text-[11px] text-sky-300/90 bg-sky-500/10 border border-sky-500/20 rounded-lg px-2.5 py-1.5 leading-relaxed">
+                        คำแนะนำ AIS: เหมาะกับโปรเน็ตไม่ลดสปีด/เหมาเหมา หรือโปรเสริมโซเชียล/เกม เลือกโหนดไทยหรือสิงคโปร์เพื่อลด Ping
+                    </p>
+                </div>
+                <button onclick="buyPlan('แพ็กเกจ 7 วัน', 59, 'carrier-7d')" class="w-full py-3 rounded-xl bg-slate-800 hover:bg-blue-600 text-white font-semibold transition">สั่งซื้อแพ็กเกจ</button>
+            </div>
+
+            <div class="bg-[#0d1424] border-2 border-blue-500 rounded-2xl p-6 flex flex-col justify-between relative shadow-xl shadow-blue-500/10">
+                <span class="absolute -top-3 right-6 bg-blue-600 text-white text-xs font-semibold px-3 py-1 rounded-full">ยอดนิยม</span>
+                <div>
+                    <h3 class="text-xl font-bold text-white">แพ็กเกจ 1 เดือน</h3>
+                    <p class="text-3xl font-bold text-blue-400 my-4">฿149 <span class="text-sm text-slate-400 font-normal">/ 1 เดือน</span></p>
+                    <ul class="space-y-2.5 text-sm text-slate-300 mb-6">
+                        <li>✓ ความเร็วไม่จำกัด (10 Gbps Node)</li>
+                        <li>✓ เชื่อมต่อได้ 5 อุปกรณ์พร้อมกัน</li>
+                        <li>✓ เซิร์ฟเวอร์ทุกประเทศ + เส้นทางลด Ping</li>
+                    </ul>
+                </div>
+                                <div class="mb-4 space-y-2">
+                    <label class="block text-xs font-semibold text-slate-300">เลือกค่ายมือถือ / โปรเน็ตที่ใช้งาน</label>
+                    <select id="carrier-30d" onchange="updateCarrierTip('carrier-30d')" class="w-full bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-100 focus:border-blue-500 outline-none">
+                        <option value="AIS — โปรเสริม Social / เล่นเกมไม่จำกัด">AIS — โปรเสริม Social / เล่นเกมไม่จำกัด</option>
+                        <option value="AIS — โปรเน็ตไม่ลดสปีด / เหมาเหมา">AIS — โปรเน็ตไม่ลดสปีด / เหมาเหมา</option>
+                        <option value="True — โปรเสริม TrueID / โซเชียลไม่อั้น">True — โปรเสริม TrueID / โซเชียลไม่อั้น</option>
+                        <option value="True — โปรเน็ตไม่ลดสปีด / เน็ตเต็มสปีด">True — โปรเน็ตไม่ลดสปีด / เน็ตเต็มสปีด</option>
+                        <option value="DTAC — โปรเสริมโซเชียล / เกมมิ่งไม่อั้น">DTAC — โปรเสริมโซเชียล / เกมมิ่งไม่อั้น</option>
+                        <option value="DTAC — โปรเน็ตไม่ลดสปีด / เน็ตคงเหลือ">DTAC — โปรเน็ตไม่ลดสปีด / เน็ตคงเหลือ</option>
+                        <option value="NT / Finn Mobile — เน็ตทั่วไป">NT / Finn Mobile — เน็ตทั่วไป</option>
+                    </select>
+                    <p id="carrier-30d-tip" class="text-[11px] text-sky-300/90 bg-sky-500/10 border border-sky-500/20 rounded-lg px-2.5 py-1.5 leading-relaxed">
+                        คำแนะนำ AIS: เหมาะกับโปรเน็ตไม่ลดสปีด/เหมาเหมา หรือโปรเสริมโซเชียล/เกม เลือกโหนดไทยหรือสิงคโปร์เพื่อลด Ping
+                    </p>
+                </div>
+                <button onclick="buyPlan('แพ็กเกจ 1 เดือน', 149, 'carrier-30d')" class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold transition">สั่งซื้อแพ็กเกจ</button>
+            </div>
+        </div>
+    </main>
+
+    <script src="js/store.js"></script>
+    <script>
+        function updateCarrierTip(selectId) {
+            const sel = document.getElementById(selectId);
+            const tip = document.getElementById(selectId + '-tip');
+            if (!sel || !tip) return;
+            const v = sel.value || '';
+            if (v.startsWith('AIS')) {
+                tip.textContent = 'คำแนะนำ AIS: เหมาะกับโปรเน็ตไม่ลดสปีด/เหมาเหมา หรือโปรเสริมโซเชียล/เกม เลือกโหนดไทยหรือสิงคโปร์เพื่อลด Ping';
+            } else if (v.startsWith('True')) {
+                tip.textContent = 'คำแนะนำ TrueMove H: เหมาะกับโปรเน็ตไม่ลดสปีด/เต็มสปีด หรือโปรเสริมโซเชียล/TrueID เชื่อมต่อลื่นทั้งดูหนังและเล่นเกม';
+            } else if (v.startsWith('DTAC')) {
+                tip.textContent = 'คำแนะนำ DTAC: เหมาะกับโปรเน็ตไม่ลดสปีด/เน็ตคงเหลือ หรือโปรเสริมโซเชียล/เกมมิ่ง ใช้งานได้ทุกแพ็กเกจ';
+            } else {
+                tip.textContent = 'คำแนะนำ NT / Finn Mobile: เหมาะกับซิมเทพ/เน็ตไม่จำกัด หรือ Wi-Fi ทั่วไป เชื่อมต่อได้ทันทีโดยไม่ต้องปรับแต่งเพิ่ม';
+            }
+        }
+        function buyPlan(name, price, carrierSelectId) {
+            const user = getCurrentUser();
+            if (!user) {
+                alert('กรุณาเข้าสู่ระบบก่อนสั่งซื้อแพ็กเกจ');
+                window.location.href = 'login.html';
+                return;
+            }
+            if ((user.balance || 0) < price) {
+                alert('ยอดเงินไม่เพียงพอ กรุณาเติมเงินก่อนทำรายการ');
+                window.location.href = 'topup.html';
+                return;
+            }
+            const carrierEl = carrierSelectId ? document.getElementById(carrierSelectId) : null;
+            const carrier = carrierEl ? carrierEl.value : 'AIS — โปรเน็ตไม่อั้น / Social';
+            user.balance -= price;
+            user.plan = name + ' (' + carrier.split(' — ')[0] + ')';
+            user.carrierPromo = carrier;
+            saveUserSession(user);
+            addHistoryItem('ซื้อแพ็กเกจ ' + name + ' [' + carrier + ']', -price);
+            alert('สั่งซื้อแพ็กเกจ ' + name + ' สำหรับ ' + carrier + ' สำเร็จ!');
+            window.location.href = 'dashboard.html';
+        }
+    </script>
+    <script src="js/contact.js"></script>
+    <script src="js/sound.js?v=21"></script>
+</body>
+</html>

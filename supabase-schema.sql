@@ -1,0 +1,213 @@
+-- ==========================================================
+-- SecureVPN Supabase Schema (Auth + Profiles + Connection Logs)
+-- รันไฟล์นี้ใน Supabase SQL Editor ของโปรเจกต์ securevpn
+-- ==========================================================
+
+create table if not exists public.profiles (
+  id uuid references auth.users on delete cascade primary key,
+  email text unique not null,
+  full_name text,
+  role text not null default 'customer' check (role in ('customer', 'admin')),
+  balance numeric(10,2) not null default 0.00,
+  plan text,
+  suspended boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.connection_logs (
+  id bigserial primary key,
+  session_id text not null,
+  user_id uuid references public.profiles(id) on delete set null,
+  user_email text not null,
+  auth_method text,
+  start_time timestamptz not null default now(),
+  end_time timestamptz,
+  client_ip_port text not null,
+  server_ip_port text not null,
+  protocol text not null,
+  traffic_summary text,
+  status text not null default 'CONNECTED'
+);
+
+-- สร้างแถวใน public.profiles อัตโนมัติทันทีเมื่อมีผู้ใช้สมัครสมาชิกใน Supabase Auth
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer set search_path = public
+as $$
+begin
+  insert into public.profiles (id, email, full_name, role, balance, plan, suspended)
+  values (
+    new.id,
+    lower(new.email),
+    coalesce(new.raw_user_meta_data->>'full_name', split_part(new.email, '@', 1)),
+    'customer',
+    0.00,
+    null,
+    false
+  )
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute procedure public.handle_new_user();
+
+alter table public.profiles enable row level security;
+alter table public.connection_logs enable row level security;
+
+-- Helper function to check if current user is admin
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role = 'admin'
+  );
+$$;
+
+-- Policies for profiles
+drop policy if exists "Users can view own profile or admin views all" on public.profiles;
+create policy "Users can view own profile or admin views all"
+  on public.profiles for select
+  using (auth.uid() = id or public.is_admin());
+
+drop policy if exists "Users can update own non-privileged profile or admin updates all" on public.profiles;
+create policy "Users can update own non-privileged profile or admin updates all"
+  on public.profiles for update
+  using (auth.uid() = id or public.is_admin());
+
+drop policy if exists "Admin can insert profiles" on public.profiles;
+create policy "Admin can insert profiles"
+  on public.profiles for insert
+  with check (auth.uid() = id or public.is_admin());
+
+drop policy if exists "Admin can delete profiles" on public.profiles;
+create policy "Admin can delete profiles"
+  on public.profiles for delete
+  using (public.is_admin());
+
+-- Policies for connection_logs
+drop policy if exists "Users can view own logs or admin views all" on public.connection_logs;
+create policy "Users can view own logs or admin views all"
+  on public.connection_logs for select
+  using (auth.uid() = user_id or public.is_admin());
+
+drop policy if exists "Authenticated users can insert own logs" on public.connection_logs;
+create policy "Authenticated users can insert own logs"
+  on public.connection_logs for insert
+  with check (auth.uid() = user_id or public.is_admin());
+
+-- ==========================================================
+-- ตาราง promo_codes และฟังก์ชันแลกโค้ดเครดิตอย่างปลอดภัย (Atomic RPC)
+-- ==========================================================
+create table if not exists public.promo_codes (
+  code text primary key,
+  amount numeric(10,2) not null check (amount > 0),
+  max_uses integer not null default 1 check (max_uses >= 1),
+  target_email text,
+  note text,
+  used_by text[] not null default '{}',
+  disabled boolean not null default false,
+  expires_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+alter table public.promo_codes enable row level security;
+
+drop policy if exists "Admin full access to promo_codes" on public.promo_codes;
+create policy "Admin full access to promo_codes"
+  on public.promo_codes for all
+  using (public.is_admin())
+  with check (public.is_admin());
+
+drop policy if exists "Authenticated users can read active promo_codes" on public.promo_codes;
+create policy "Authenticated users can read active promo_codes"
+  on public.promo_codes for select
+  using (auth.uid() is not null and disabled = false);
+
+-- ฟังก์ชันแลกโค้ดเครดิตบน Supabase (ป้องกันการใช้ซ้ำและบวกยอด balance อัตโนมัติ)
+create or replace function public.redeem_promo_code(p_code text, p_email text default null)
+returns jsonb
+language plpgsql
+security definer set search_path = public
+as $$
+declare
+  v_promo public.promo_codes%rowtype;
+  v_uid uuid := auth.uid();
+  v_email text;
+  v_new_balance numeric(10,2);
+begin
+  if v_uid is not null then
+    select email into v_email from public.profiles where id = v_uid;
+  end if;
+  v_email := lower(trim(coalesce(v_email, p_email, '')));
+
+  if v_email = '' then
+    return jsonb_build_object('ok', false, 'message', 'ไม่พบข้อมูลอีเมลผู้ใช้งาน');
+  end if;
+
+  select * into v_promo
+  from public.promo_codes
+  where upper(code) = upper(trim(p_code))
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'message', 'ไม่พบโค้ด "' || upper(trim(p_code)) || '" ในระบบ หรือโค้ดไม่ถูกต้อง');
+  end if;
+
+  if v_promo.disabled then
+    return jsonb_build_object('ok', false, 'message', 'โค้ดนี้ถูกปิดการใช้งานโดยผู้ดูแลระบบแล้ว');
+  end if;
+
+  if v_promo.expires_at is not null and v_promo.expires_at < now() then
+    return jsonb_build_object('ok', false, 'message', 'โค้ด "' || v_promo.code || '" หมดอายุแล้ว');
+  end if;
+
+  if coalesce(array_length(v_promo.used_by, 1), 0) >= v_promo.max_uses then
+    return jsonb_build_object('ok', false, 'message', 'โค้ด "' || v_promo.code || '" ถูกใช้ครบจำนวนสิทธิ์แล้ว');
+  end if;
+
+  if v_email = any(v_promo.used_by) then
+    return jsonb_build_object('ok', false, 'message', 'บัญชีของคุณเคยใช้โค้ด "' || v_promo.code || '" ไปแล้ว');
+  end if;
+
+  if v_promo.target_email is not null and trim(v_promo.target_email) <> ''
+     and lower(trim(v_promo.target_email)) <> v_email then
+    return jsonb_build_object('ok', false, 'message', 'โค้ดนี้สงวนสิทธิ์เฉพาะลูกค้าที่แอดมินระบุไว้เท่านั้น');
+  end if;
+
+  update public.promo_codes
+  set used_by = array_append(used_by, v_email)
+  where code = v_promo.code;
+
+  if v_uid is not null then
+    update public.profiles
+    set balance = balance + v_promo.amount,
+        updated_at = now()
+    where id = v_uid
+    returning balance into v_new_balance;
+  else
+    update public.profiles
+    set balance = balance + v_promo.amount,
+        updated_at = now()
+    where lower(email) = v_email
+    returning balance into v_new_balance;
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'code', v_promo.code,
+    'amount', v_promo.amount,
+    'note', coalesce(v_promo.note, ''),
+    'new_balance', v_new_balance
+  );
+end;
+$$;
