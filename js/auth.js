@@ -68,7 +68,7 @@ async function syncEmailUserWithSupabase(supaUser, customName = '', remember = t
     return userObj;
 }
 
-// 1. สมัครสมาชิกด้วย ชื่อ + อีเมล + รหัสผ่าน แล้วส่งรหัสยืนยันไปที่อีเมล
+// 1. สมัครสมาชิกด้วย ชื่อ + อีเมล + รหัสผ่าน แล้วส่งอีเมลยืนยัน
 async function registerAccountWithEmail(displayName, email, password) {
     hideAlert();
     const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
@@ -81,7 +81,7 @@ async function registerAccountWithEmail(displayName, email, password) {
         const cleanName = displayName.trim();
         const cleanEmail = email.trim().toLowerCase();
 
-        showAlert('กำลังสร้างบัญชีและส่งรหัสยืนยันไปที่อีเมล...', false);
+        showAlert('กำลังสร้างบัญชีและส่งอีเมลยืนยัน...', false);
         const { data, error } = await sb.auth.signUp({
             email: cleanEmail,
             password,
@@ -99,7 +99,6 @@ async function registerAccountWithEmail(displayName, email, password) {
             return 'ERROR';
         }
 
-        // ถ้าปิด Confirm email ใน Supabase ระบบจะเข้าสู่ระบบให้ทันที
         if (data?.session?.user) {
             const synced = await syncEmailUserWithSupabase(data.session.user, cleanName, true);
             if (!synced) {
@@ -112,8 +111,7 @@ async function registerAccountWithEmail(displayName, email, password) {
             return 'LOGGED_IN';
         }
 
-        // ถ้าเปิด Confirm email ไว้ ให้ผู้ใช้กรอกรหัสตัวเลขที่ได้รับในอีเมล
-        showAlert('สร้างบัญชีเรียบร้อย! กรุณากรอกรหัสตัวเลขที่ส่งไปยัง ' + cleanEmail, false);
+        showAlert('สร้างบัญชีเรียบร้อย! ระบบส่งอีเมลยืนยันไปที่ ' + cleanEmail + ' แล้ว กรุณาเปิดอีเมลเพื่อยืนยันตัวตน', false);
         return 'VERIFY_REQUIRED';
     } catch (err) {
         showAlert('เกิดข้อผิดพลาดระหว่างสมัครสมาชิก: ' + (err?.message || 'โปรดลองใหม่อีกครั้ง'));
@@ -121,7 +119,7 @@ async function registerAccountWithEmail(displayName, email, password) {
     }
 }
 
-// 2. ยืนยันรหัสตัวเลขที่ได้รับจากอีเมลหลังสมัครสมาชิก
+// 2. ยืนยันรหัสตัวเลขที่ได้รับจากอีเมล (กรณีเปิดใช้รหัสตัวเลข)
 async function verifyRegisteredEmailOtp(email, token, displayName = '') {
     hideAlert();
     const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
@@ -166,7 +164,7 @@ async function verifyRegisteredEmailOtp(email, token, displayName = '') {
     }
 }
 
-// ส่งรหัสยืนยันการสมัครซ้ำ
+// ส่งอีเมลยืนยันซ้ำ
 async function resendSignupEmailCode(email) {
     hideAlert();
     const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
@@ -174,18 +172,21 @@ async function resendSignupEmailCode(email) {
 
     const { error } = await sb.auth.resend({
         type: 'signup',
-        email: email.trim().toLowerCase()
+        email: email.trim().toLowerCase(),
+        options: {
+            emailRedirectTo: getRedirectUrl()
+        }
     });
 
     if (error) {
-        showAlert('ส่งรหัสซ้ำไม่สำเร็จ: ' + error.message);
+        showAlert('ส่งอีเมลซ้ำไม่สำเร็จ: ' + error.message);
     } else {
-        showAlert('ส่งรหัสยืนยันใหม่ไปที่ ' + email + ' แล้ว', false);
+        showAlert('ส่งอีเมลยืนยันใหม่ไปที่ ' + email + ' แล้ว (กรุณาเช็กกล่องหลักและโฟลเดอร์ Spam)', false);
     }
 }
 
-// 3. เข้าสู่ระบบด้วยอีเมลและรหัสผ่าน (สำหรับผู้ที่สมัครและยืนยันแล้ว)
-async function loginAccountWithEmail(email, password, remember = true) {
+// 3. เข้าสู่ระบบด้วยอีเมลและรหัสผ่าน
+async function loginAccountWithEmail(email, password, remember = true, silentIfUnconfirmed = false) {
     hideAlert();
     const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
     if (!sb) {
@@ -195,7 +196,7 @@ async function loginAccountWithEmail(email, password, remember = true) {
 
     try {
         const cleanEmail = email.trim().toLowerCase();
-        showAlert('กำลังเข้าสู่ระบบ...', false);
+        showAlert('กำลังตรวจสอบบัญชี...', false);
 
         const { data, error } = await sb.auth.signInWithPassword({
             email: cleanEmail,
@@ -204,8 +205,9 @@ async function loginAccountWithEmail(email, password, remember = true) {
 
         if (error) {
             if (/email not confirmed/i.test(error.message)) {
-                await sb.auth.resend({ type: 'signup', email: cleanEmail }).catch(() => {});
-                showAlert('บัญชีนี้ยังไม่ยืนยันอีเมล ระบบได้ส่งรหัสไปที่อีเมลของคุณแล้ว กรุณากรอกรหัสยืนยัน', false);
+                if (!silentIfUnconfirmed) {
+                    showAlert('บัญชีนี้ยังไม่ยืนยันอีเมล กรุณาเปิดอีเมลที่ส่งไปเพื่อยืนยันตัวตนก่อนเข้าสู่ระบบ', false);
+                }
                 return 'VERIFY_REQUIRED';
             }
             showAlert('เข้าสู่ระบบไม่สำเร็จ: ' + error.message);
@@ -219,7 +221,7 @@ async function loginAccountWithEmail(email, password, remember = true) {
             return 'ERROR';
         }
 
-        showAlert('เข้าสู่ระบบสำเร็จ กำลังเข้าสู่แดชบอร์ด...', false);
+        showAlert('ยืนยันและเข้าสู่ระบบสำเร็จ กำลังเข้าสู่แดชบอร์ด...', false);
         window.location.href = getRedirectUrl();
         return 'LOGGED_IN';
     } catch (err) {

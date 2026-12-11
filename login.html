@@ -22,15 +22,15 @@
             <span class="text-sm font-bold text-sky-400 mr-1">SecureVPN</span>
             <button type="button" data-sound-toggle onclick="toggleUiSound()" class="px-2.5 py-1 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/70 text-xs transition" aria-label="สลับเสียงกดปุ่ม"></button>
             <a href="admin-login.html" class="text-xs px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/25 hover:bg-amber-500/20 transition">
-                แอดมิน
+                ผู้ดูแลระบบ
             </a>
         </div>
     </div>
 
     <!-- Main Auth Card -->
     <div class="w-full max-w-md bg-[#0b1326]/90 backdrop-blur-xl border border-slate-800/90 rounded-3xl p-6 sm:p-8 shadow-2xl z-10">
-        
-        <!-- Segmented Tab Switcher (เข้าสู่ระบบ / สมัครสมาชิก) -->
+
+        <!-- Tab Switcher -->
         <div id="authTabBar" class="grid grid-cols-2 p-1 rounded-full bg-[#111b33] border border-slate-800 mb-6">
             <button type="button" id="tabLoginBtn" onclick="switchAuthTab('login')"
                 class="py-2.5 rounded-full text-sm font-semibold transition text-slate-400 hover:text-white">
@@ -45,7 +45,7 @@
         <!-- Alert Box -->
         <div id="authAlert" class="hidden mb-4 p-3.5 rounded-xl text-sm border"></div>
 
-        <!-- FORM 1: เข้าสู่ระบบ (Login) -->
+        <!-- FORM 1: เข้าสู่ระบบ -->
         <form id="loginForm" onsubmit="handleLoginSubmit(event)" class="hidden space-y-4">
             <div>
                 <label for="loginEmail" class="block text-xs font-medium text-slate-300 mb-1.5">อีเมล</label>
@@ -58,7 +58,7 @@
                 <div class="relative">
                     <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="รหัสผ่าน"
                         class="w-full px-4 py-3.5 pr-11 rounded-2xl bg-[#111b33] border border-slate-700/80 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition">
-                    <button type="button" onclick="togglePasswordField('loginPassword')" class="absolute inset-y-0 right-3.5 flex items-center text-slate-400 hover:text-slate-200">
+                    <button type="button" onclick="togglePasswordField('loginPassword')" class="absolute inset-y-0 right-3.5 flex items-center text-slate-400 hover:text-slate-200" aria-label="แสดงหรือซ่อนรหัสผ่าน">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                     </button>
                 </div>
@@ -80,7 +80,7 @@
             </button>
         </form>
 
-        <!-- FORM 2: สมัครสมาชิก (Signup) -->
+        <!-- FORM 2: สมัครสมาชิก (ตั้งชื่อเอง + อีเมล + รหัสผ่าน) -->
         <form id="signupForm" onsubmit="handleSignupSubmit(event)" class="space-y-4">
             <div>
                 <label for="signupName" class="block text-xs font-medium text-slate-300 mb-1.5">ชื่อผู้ใช้ (ตั้งชื่อเองได้เลย)</label>
@@ -99,7 +99,7 @@
                 <div class="relative">
                     <input id="signupPassword" type="password" required minlength="6" autocomplete="new-password" placeholder="รหัสผ่าน (อย่างน้อย 6 ตัวอักษร)"
                         class="w-full px-4 py-3.5 pr-11 rounded-2xl bg-[#111b33] border border-slate-700/80 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition">
-                    <button type="button" onclick="togglePasswordField('signupPassword')" class="absolute inset-y-0 right-3.5 flex items-center text-slate-400 hover:text-slate-200">
+                    <button type="button" onclick="togglePasswordField('signupPassword')" class="absolute inset-y-0 right-3.5 flex items-center text-slate-400 hover:text-slate-200" aria-label="แสดงหรือซ่อนรหัสผ่าน">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                     </button>
                 </div>
@@ -110,7 +110,7 @@
                 <div class="relative">
                     <input id="signupConfirmPassword" type="password" required minlength="6" autocomplete="new-password" placeholder="กรอกรหัสผ่านอีกครั้ง"
                         class="w-full px-4 py-3.5 pr-11 rounded-2xl bg-[#111b33] border border-slate-700/80 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition">
-                    <button type="button" onclick="togglePasswordField('signupConfirmPassword')" class="absolute inset-y-0 right-3.5 flex items-center text-slate-400 hover:text-slate-200">
+                    <button type="button" onclick="togglePasswordField('signupConfirmPassword')" class="absolute inset-y-0 right-3.5 flex items-center text-slate-400 hover:text-slate-200" aria-label="แสดงหรือซ่อนรหัสผ่าน">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                     </button>
                 </div>
@@ -122,24 +122,32 @@
             </button>
         </form>
 
-        <!-- FORM 3: ยืนยันตัวตนด้วยรหัสจากอีเมลหลังสมัคร (Verify Email OTP) -->
+        <!-- FORM 3: ยืนยันอีเมลหลังสร้างบัญชี -->
         <form id="verifySignupForm" onsubmit="handleVerifySignupSubmit(event)" class="hidden space-y-4">
             <div class="text-center">
                 <h2 class="text-lg font-bold text-white">ยืนยันอีเมลของคุณ</h2>
-                <p class="text-xs text-slate-400 mt-1">ระบบส่งรหัสตัวเลขยืนยันไปที่อีเมลด้านล่างแล้ว</p>
-                <p id="verifyTargetEmail" class="text-sm font-semibold text-sky-300 mt-1 break-all"></p>
+                <p class="text-xs text-slate-400 mt-1 leading-relaxed">
+                    ระบบส่งอีเมลยืนยันไปที่ด้านล่างแล้ว<br>
+                    กดปุ่มยืนยันในอีเมล หรือกรอกรหัสตัวเลข (หากอีเมลส่งรหัสมา)
+                </p>
+                <p id="verifyTargetEmail" class="text-sm font-semibold text-sky-300 mt-1.5 break-all"></p>
             </div>
 
             <div>
-                <label for="signupOtpCode" class="block text-xs font-medium text-slate-300 mb-1.5">กรอกรหัสตัวเลขจากอีเมล</label>
-                <input id="signupOtpCode" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8" required
+                <label for="signupOtpCode" class="block text-xs font-medium text-slate-300 mb-1.5">รหัสตัวเลขยืนยัน (ถ้ามีในอีเมล)</label>
+                <input id="signupOtpCode" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8"
                     placeholder="กรอกรหัสตัวเลข"
                     class="w-full px-4 py-3.5 rounded-2xl bg-[#111b33] border border-slate-700/80 text-center text-xl tracking-[0.35em] font-bold text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 transition">
             </div>
 
             <button type="submit" id="verifySignupBtn"
                 class="w-full py-3.5 px-4 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-base shadow-lg shadow-emerald-600/25 transition active:scale-[0.99]">
-                ยืนยันอีเมลและเข้าใช้งาน
+                ยืนยันรหัสและเข้าใช้งาน
+            </button>
+
+            <button type="button" onclick="checkConfirmedAndLogin()"
+                class="w-full py-2.5 px-4 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 text-xs sm:text-sm font-medium text-sky-300 transition">
+                กดลิงก์ในอีเมลแล้ว / ตรวจสอบสถานะการยืนยัน
             </button>
 
             <div class="flex items-center justify-between text-xs pt-1">
@@ -147,7 +155,7 @@
                     ← กลับไปแก้ไขข้อมูล
                 </button>
                 <button type="button" onclick="resendSignupVerification()" class="text-sky-400 hover:text-sky-300 transition">
-                    ส่งรหัสใหม่อีกครั้ง
+                    ส่งอีเมลยืนยันอีกครั้ง
                 </button>
             </div>
         </form>
@@ -159,12 +167,13 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="js/store.js"></script>
-    <script src="js/auth.js?v=30"></script>
+    <script src="js/auth.js?v=31"></script>
     <script src="js/contact.js?v=26"></script>
     <script src="js/sound.js?v=21"></script>
     <script>
         let pendingSignupEmail = '';
         let pendingSignupName = '';
+        let pendingSignupPassword = '';
 
         function switchAuthTab(mode) {
             if (typeof hideAlert === 'function') hideAlert();
@@ -196,16 +205,17 @@
             input.type = input.type === 'password' ? 'text' : 'password';
         }
 
-        function showVerifySignupStep(email, name) {
+        function showVerifySignupStep(email, name, password = '') {
             pendingSignupEmail = email;
             pendingSignupName = name;
+            if (password) pendingSignupPassword = password;
+
             document.getElementById('verifyTargetEmail').textContent = email;
             document.getElementById('authTabBar').classList.add('hidden');
             document.getElementById('loginForm').classList.add('hidden');
             document.getElementById('signupForm').classList.add('hidden');
             document.getElementById('verifySignupForm').classList.remove('hidden');
             document.getElementById('signupOtpCode').value = '';
-            document.getElementById('signupOtpCode').focus();
         }
 
         function cancelVerifyStep() {
@@ -232,7 +242,7 @@
             if (typeof registerAccountWithEmail === 'function') {
                 const result = await registerAccountWithEmail(name, email, password);
                 if (result === 'VERIFY_REQUIRED') {
-                    showVerifySignupStep(email, name);
+                    showVerifySignupStep(email, name, password);
                 }
             }
         }
@@ -240,11 +250,23 @@
         async function handleVerifySignupSubmit(event) {
             event.preventDefault();
             const token = document.getElementById('signupOtpCode').value.trim();
-            if (!token || token.length < 6) {
-                return showAlert('กรุณากรอกรหัสตัวเลขจากอีเมลให้ครบถ้วน');
+            if (!token) {
+                return showAlert('กรุณากรอกรหัสตัวเลขจากอีเมล หรือกดปุ่ม "กดลิงก์ในอีเมลแล้ว" ด้านล่าง');
             }
             if (typeof verifyRegisteredEmailOtp === 'function') {
                 await verifyRegisteredEmailOtp(pendingSignupEmail, token, pendingSignupName);
+            }
+        }
+
+        async function checkConfirmedAndLogin() {
+            if (!pendingSignupEmail) return;
+            if (pendingSignupPassword && typeof loginAccountWithEmail === 'function') {
+                const res = await loginAccountWithEmail(pendingSignupEmail, pendingSignupPassword, true, true);
+                if (res === 'VERIFY_REQUIRED') {
+                    showAlert('ยังไม่พบการยืนยันอีเมล กรุณาเปิดกล่องจดหมาย ' + pendingSignupEmail + ' แล้วกดปุ่มยืนยันในอีเมลก่อนครับ');
+                }
+            } else {
+                showAlert('กรุณาเปิดกล่องจดหมาย ' + pendingSignupEmail + ' แล้วกดปุ่มยืนยันในอีเมล จากนั้นสลับไปแท็บ "เข้าสู่ระบบ" เพื่อกรอกอีเมลและรหัสผ่านครับ', false);
             }
         }
 
@@ -262,9 +284,9 @@
             const remember = document.getElementById('rememberMe').checked;
 
             if (typeof loginAccountWithEmail === 'function') {
-                const result = await loginAccountWithEmail(email, password, remember);
+                const result = await loginAccountWithEmail(email, password, remember, false);
                 if (result === 'VERIFY_REQUIRED') {
-                    showVerifySignupStep(email, '');
+                    showVerifySignupStep(email, '', password);
                 }
             }
         }
