@@ -36,8 +36,13 @@ async function fetchSupabaseProfile(userId, email = '') {
             .from('profiles')
             .select('*')
             .eq('id', userId)
-            .single();
-        if (error || !data) {
+            .maybeSingle();
+
+        if (error) {
+            return null;
+        }
+
+        if (!data) {
             return {
                 id: userId,
                 uuid: userId,
@@ -49,9 +54,11 @@ async function fetchSupabaseProfile(userId, email = '') {
                 suspended: false
             };
         }
+
         return {
             ...data,
             uuid: data.id,
+            balance: Number(data.balance ?? 0),
             fullName: data.full_name || (data.email ? data.email.split('@')[0] : 'Facebook User')
         };
     } catch (_) {
@@ -61,19 +68,29 @@ async function fetchSupabaseProfile(userId, email = '') {
 
 async function syncProfileToSupabase(profileData) {
     const sb = getSupabaseClient();
-    if (!sb || !profileData || !profileData.id) return;
+    if (!sb || !profileData || !profileData.id) return false;
     try {
-        await sb
+        const payload = {
+            id: profileData.id,
+            email: profileData.email || null,
+            balance: Number(profileData.balance ?? 0),
+            plan: profileData.plan ?? null,
+            suspended: Boolean(profileData.suspended),
+            full_name: profileData.fullName || profileData.full_name || 'Facebook User',
+            updated_at: new Date().toISOString()
+        };
+
+        if (profileData.signup_ip) payload.signup_ip = profileData.signup_ip;
+        if (profileData.device_id) payload.device_id = profileData.device_id;
+
+        const { error } = await sb
             .from('profiles')
-            .update({
-                balance: Number(profileData.balance ?? 0),
-                plan: profileData.plan ?? null,
-                suspended: Boolean(profileData.suspended),
-                full_name: profileData.fullName || profileData.full_name || 'Facebook User',
-                updated_at: new Date().toISOString()
-            })
-            .eq('id', profileData.id);
-    } catch (_) {}
+            .upsert(payload, { onConflict: 'id' });
+
+        return !error;
+    } catch (_) {
+        return false;
+    }
 }
 
 function buildUserObjectFromSupabase(supaUser, existingProfile = null) {
@@ -207,8 +224,6 @@ function requireAuth() {
         return user;
     }
 
-    // If user just came back from Facebook OAuth and Supabase session is still settling,
-    // wait briefly and sync before redirecting to login.html
     const sb = getSupabaseClient();
     const hasOAuthHash =
         window.location.hash.includes('access_token') ||
@@ -245,7 +260,9 @@ function requireAuth() {
         const supaUser = data?.session?.user;
         if (!supaUser) return;
         const current = getCurrentUser();
-        const userObj = buildUserObjectFromSupabase(supaUser, current);
+        const dbProfile = await fetchSupabaseProfile(supaUser.id, supaUser.email || '');
+        const baseProfile = dbProfile || current;
+        const userObj = buildUserObjectFromSupabase(supaUser, baseProfile);
         if (userObj && !userObj.suspended) {
             saveUserSession(userObj, true);
         }
@@ -254,7 +271,9 @@ function requireAuth() {
     sb.auth.onAuthStateChange(async (event, session) => {
         if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') && session?.user) {
             const current = getCurrentUser();
-            const userObj = buildUserObjectFromSupabase(session.user, current);
+            const dbProfile = await fetchSupabaseProfile(session.user.id, session.user.email || '');
+            const baseProfile = dbProfile || current;
+            const userObj = buildUserObjectFromSupabase(session.user, baseProfile);
             if (userObj && !userObj.suspended) {
                 saveUserSession(userObj, true);
             }

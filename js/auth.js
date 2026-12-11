@@ -100,26 +100,66 @@ function getClientDeviceFingerprint() {
     return savedId;
 }
 
+async function getProfileBalanceFromDb(sb, userId, fallbackBalance = 0) {
+    const safeFallback = Number(fallbackBalance ?? 0);
+    if (!sb || !userId) return safeFallback;
+
+    try {
+        const { data, error } = await sb
+            .from('profiles')
+            .select('balance')
+            .eq('id', userId)
+            .maybeSingle();
+
+        if (!error && data && data.balance !== undefined && data.balance !== null) {
+            return Number(data.balance);
+        }
+    } catch (_) {}
+
+    return safeFallback;
+}
+
 async function claimNewUserFreeCredit(sb, supaUser, currentBalance = 0) {
-    if (!sb || !supaUser) return { granted: false, balance: currentBalance, ip: 'unknown', deviceId: '' };
+    const dbBalance = await getProfileBalanceFromDb(sb, supaUser?.id, currentBalance);
+    if (!sb || !supaUser) {
+        return { granted: false, amount: 0, balance: dbBalance, ip: 'unknown', deviceId: '' };
+    }
 
     const ip = await getClientPublicIp();
     const deviceId = getClientDeviceFingerprint();
     const email = (supaUser.email || '').trim().toLowerCase();
 
     try {
-        const { data: userLog } = await sb
+        // 1. ตรวจก่อนว่า user นี้เคยมีประวัติใน signup_bonus_logs แล้วหรือยัง
+        const { data: userLog, error: userLogErr } = await sb
             .from('signup_bonus_logs')
-            .select('id')
+            .select('id, bonus_amount')
             .eq('user_id', supaUser.id)
             .limit(1);
 
-        if (userLog && userLog.length > 0) {
-            return { granted: false, reason: 'ALREADY_PROCESSED', balance: currentBalance, ip, deviceId };
+        if (userLogErr) {
+            return { granted: false, amount: 0, reason: 'QUERY_ERROR', balance: dbBalance, ip, deviceId };
         }
 
-        let query = sb.from('signup_bonus_logs').select('id').gt('bonus_amount', 0).limit(1);
-        if (ip !== 'unknown') {
+        if (userLog && userLog.length > 0) {
+            return {
+                granted: false,
+                amount: 0,
+                reason: 'ALREADY_PROCESSED',
+                balance: dbBalance,
+                ip,
+                deviceId
+            };
+        }
+
+        // 2. ตรวจว่า IP หรือ Device ID นี้เคยรับโบนัสไปแล้วหรือยัง
+        let query = sb
+            .from('signup_bonus_logs')
+            .select('id')
+            .gt('bonus_amount', 0)
+            .limit(1);
+
+        if (ip && ip !== 'unknown') {
             query = query.or(`ip_address.eq.${ip},device_id.eq.${deviceId}`);
         } else {
             query = query.eq('device_id', deviceId);
@@ -128,7 +168,6 @@ async function claimNewUserFreeCredit(sb, supaUser, currentBalance = 0) {
         const { data: duplicateLogs } = await query;
         const isDuplicate = Boolean(duplicateLogs && duplicateLogs.length > 0);
         const bonusToGive = isDuplicate ? 0 : FREE_SIGNUP_CREDIT;
-        const newBalance = Number(currentBalance || 0) + bonusToGive;
 
         await sb.from('signup_bonus_logs').insert({
             user_id: supaUser.id,
@@ -138,21 +177,26 @@ async function claimNewUserFreeCredit(sb, supaUser, currentBalance = 0) {
             bonus_amount: bonusToGive
         });
 
-        if (bonusToGive > 0) {
-            await sb.from('profiles').upsert({
-                id: supaUser.id,
-                email,
-                balance: newBalance,
-                signup_ip: ip,
-                device_id: deviceId
-            }, { onConflict: 'id' });
+        const updatedBalance = dbBalance + bonusToGive;
 
-            return { granted: true, amount: bonusToGive, balance: newBalance, ip, deviceId };
-        }
+        await sb.from('profiles').upsert({
+            id: supaUser.id,
+            email,
+            balance: updatedBalance,
+            signup_ip: ip,
+            device_id: deviceId
+        }, { onConflict: 'id' });
 
-        return { granted: false, reason: 'DUPLICATE_IP_OR_DEVICE', balance: currentBalance, ip, deviceId };
+        return {
+            granted: bonusToGive > 0,
+            amount: bonusToGive,
+            reason: bonusToGive > 0 ? 'GRANTED' : 'DUPLICATE_IP_OR_DEVICE',
+            balance: updatedBalance,
+            ip,
+            deviceId
+        };
     } catch (_) {
-        return { granted: false, reason: 'ERROR', balance: currentBalance, ip, deviceId };
+        return { granted: false, amount: 0, reason: 'ERROR', balance: dbBalance, ip, deviceId };
     }
 }
 
