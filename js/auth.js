@@ -130,7 +130,7 @@ async function claimNewUserFreeCredit(sb, supaUser, currentBalance = 0) {
     const email = (supaUser.email || '').trim().toLowerCase();
 
     try {
-        // 1. ตรวจก่อนว่า user นี้เคยมีประวัติใน signup_bonus_logs แล้วหรือยัง
+        // 1) ถ้าเคยมี log ของ user นี้แล้ว = ไม่แจกซ้ำ และไม่แตะยอดใน profiles
         const { data: userLog, error: userLogErr } = await sb
             .from('signup_bonus_logs')
             .select('id, bonus_amount')
@@ -142,6 +142,7 @@ async function claimNewUserFreeCredit(sb, supaUser, currentBalance = 0) {
         }
 
         if (userLog && userLog.length > 0) {
+            // สำคัญ: คืนยอดจาก DB ตรง ๆ ไม่เขียนทับ
             return {
                 granted: false,
                 amount: 0,
@@ -152,7 +153,7 @@ async function claimNewUserFreeCredit(sb, supaUser, currentBalance = 0) {
             };
         }
 
-        // 2. ตรวจว่า IP หรือ Device ID นี้เคยรับโบนัสไปแล้วหรือยัง
+        // 2) ตรวจ IP / Device ซ้ำ (เคยได้รับโบนัส > 0 แล้ว)
         let query = sb
             .from('signup_bonus_logs')
             .select('id')
@@ -169,7 +170,8 @@ async function claimNewUserFreeCredit(sb, supaUser, currentBalance = 0) {
         const isDuplicate = Boolean(duplicateLogs && duplicateLogs.length > 0);
         const bonusToGive = isDuplicate ? 0 : FREE_SIGNUP_CREDIT;
 
-        await sb.from('signup_bonus_logs').insert({
+        // บันทึก log เสมอ (แม้โบนัส 0) เพื่อไม่ให้ลองซ้ำทุกครั้งที่ login
+        const { error: insertLogErr } = await sb.from('signup_bonus_logs').insert({
             user_id: supaUser.id,
             email,
             ip_address: ip,
@@ -177,15 +179,56 @@ async function claimNewUserFreeCredit(sb, supaUser, currentBalance = 0) {
             bonus_amount: bonusToGive
         });
 
-        const updatedBalance = dbBalance + bonusToGive;
+        // ถ้า insert ซ้ำ (unique user_id) = มีคนอื่น/รอบก่อนทำไปแล้ว → ใช้ยอด DB
+        if (insertLogErr) {
+            const latest = await getProfileBalanceFromDb(sb, supaUser.id, dbBalance);
+            return {
+                granted: false,
+                amount: 0,
+                reason: 'LOG_EXISTS',
+                balance: latest,
+                ip,
+                deviceId
+            };
+        }
 
-        await sb.from('profiles').upsert({
-            id: supaUser.id,
-            email,
-            balance: updatedBalance,
-            signup_ip: ip,
-            device_id: deviceId
-        }, { onConflict: 'id' });
+        // 3) แจกโบนัสเฉพาะกรณีที่ได้จริง — ใช้ increment บน DB เท่านั้น
+        let updatedBalance = dbBalance;
+        if (bonusToGive > 0) {
+            const { data: afterUpdate, error: updErr } = await sb
+                .from('profiles')
+                .update({
+                    balance: dbBalance + bonusToGive,
+                    signup_ip: ip,
+                    device_id: deviceId,
+                    updated_at: new Date().toISOString()
+                })
+                .eq('id', supaUser.id)
+                .select('balance')
+                .maybeSingle();
+
+            if (!updErr && afterUpdate && afterUpdate.balance != null) {
+                updatedBalance = Number(afterUpdate.balance);
+            } else {
+                // fallback upsert เฉพาะตอนยังไม่มีแถว
+                await sb.from('profiles').upsert({
+                    id: supaUser.id,
+                    email,
+                    balance: dbBalance + bonusToGive,
+                    signup_ip: ip,
+                    device_id: deviceId,
+                    updated_at: new Date().toISOString()
+                }, { onConflict: 'id' });
+                updatedBalance = dbBalance + bonusToGive;
+            }
+        } else {
+            // ไม่ได้โบนัส แต่บันทึก ip/device ไว้ได้
+            await sb.from('profiles').update({
+                signup_ip: ip,
+                device_id: deviceId,
+                updated_at: new Date().toISOString()
+            }).eq('id', supaUser.id);
+        }
 
         return {
             granted: bonusToGive > 0,
@@ -220,15 +263,23 @@ async function syncEmailUserWithSupabase(supaUser, customName = '', remember = t
         } catch (_) {}
     }
 
+    // ยอดจาก DB เป็นแหล่งความจริงหลักเสมอ
     let latestBalance = Number(profile?.balance ?? 0);
     let signupIp = profile?.signup_ip || '';
+    let plan = profile?.plan ?? null;
+
     if (sb) {
+        // claim โบนัสเฉพาะบัญชีใหม่ (มี log แล้วจะไม่แตะ balance)
         const bonusRes = await claimNewUserFreeCredit(sb, supaUser, latestBalance);
-        latestBalance = bonusRes.balance;
+        latestBalance = Number(bonusRes.balance);
         if (bonusRes.ip) signupIp = bonusRes.ip;
         if (bonusRes.granted) {
             sessionStorage.setItem('securevpn_welcome_bonus', String(bonusRes.amount));
         }
+
+        // โหลดยอดล่าสุดจาก DB อีกครั้งหลัง claim (กัน race)
+        const fresh = await getProfileBalanceFromDb(sb, supaUser.id, latestBalance);
+        latestBalance = Number(fresh);
     }
 
     const finalName = chosenName || profile?.full_name || profile?.fullName || email.split('@')[0] || 'User';
@@ -245,16 +296,22 @@ async function syncEmailUserWithSupabase(supaUser, customName = '', remember = t
         role: profile?.role || 'customer',
         balance: latestBalance,
         signup_ip: signupIp,
-        plan: profile?.plan ?? null,
+        plan: plan,
         suspended: Boolean(profile?.suspended),
         lastLogin: new Date().toISOString()
     };
 
     if (userObj.suspended) return null;
 
-    if (typeof syncProfileToSupabase === 'function') {
+    // อัปเดตเฉพาะ metadata ที่ไม่เกี่ยวกับ balance (กันเขียนทับยอดที่หักไปแล้ว)
+    if (sb) {
         try {
-            await syncProfileToSupabase(userObj);
+            await sb.from('profiles').upsert({
+                id: userObj.id,
+                email: userObj.email,
+                full_name: finalName,
+                updated_at: new Date().toISOString()
+            }, { onConflict: 'id' });
         } catch (_) {}
     }
 

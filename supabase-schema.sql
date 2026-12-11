@@ -1,8 +1,9 @@
 -- ==========================================================
--- SecureVPN Supabase Schema (Auth + Profiles + Connection Logs)
--- รันไฟล์นี้ใน Supabase SQL Editor ของโปรเจกต์ securevpn
+-- SecureVPN Supabase Schema (Auth + Profiles + Bonus + Purchase)
+-- รันไฟล์นี้ทั้งหมดใน Supabase SQL Editor
 -- ==========================================================
 
+-- ---------- profiles ----------
 create table if not exists public.profiles (
   id uuid references auth.users on delete cascade primary key,
   email text unique not null,
@@ -11,10 +12,18 @@ create table if not exists public.profiles (
   balance numeric(10,2) not null default 0.00,
   plan text,
   suspended boolean not null default false,
+  signup_ip text,
+  device_id text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
+-- เพิ่มคอลัมน์หากตารางมีอยู่แล้วแต่ยังไม่มี
+alter table public.profiles
+  add column if not exists signup_ip text,
+  add column if not exists device_id text;
+
+-- ---------- connection_logs ----------
 create table if not exists public.connection_logs (
   id bigserial primary key,
   session_id text not null,
@@ -30,7 +39,27 @@ create table if not exists public.connection_logs (
   status text not null default 'CONNECTED'
 );
 
--- สร้างแถวใน public.profiles อัตโนมัติทันทีเมื่อมีผู้ใช้สมัครสมาชิกใน Supabase Auth
+-- ---------- signup_bonus_logs (สำคัญ: ป้องกันแจกเครดิตซ้ำ) ----------
+create table if not exists public.signup_bonus_logs (
+  id bigserial primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  email text,
+  ip_address text,
+  device_id text,
+  bonus_amount numeric(10,2) not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists signup_bonus_logs_user_id_uidx
+  on public.signup_bonus_logs (user_id);
+
+create index if not exists signup_bonus_logs_ip_idx
+  on public.signup_bonus_logs (ip_address);
+
+create index if not exists signup_bonus_logs_device_idx
+  on public.signup_bonus_logs (device_id);
+
+-- ---------- trigger: สร้าง profile อัตโนมัติ (balance เริ่ม 0) ----------
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -57,10 +86,11 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
 
+-- ---------- RLS ----------
 alter table public.profiles enable row level security;
 alter table public.connection_logs enable row level security;
+alter table public.signup_bonus_logs enable row level security;
 
--- Helper function to check if current user is admin
 create or replace function public.is_admin()
 returns boolean
 language sql
@@ -73,7 +103,7 @@ as $$
   );
 $$;
 
--- Policies for profiles
+-- profiles policies
 drop policy if exists "Users can view own profile or admin views all" on public.profiles;
 create policy "Users can view own profile or admin views all"
   on public.profiles for select
@@ -94,7 +124,7 @@ create policy "Admin can delete profiles"
   on public.profiles for delete
   using (public.is_admin());
 
--- Policies for connection_logs
+-- connection_logs policies
 drop policy if exists "Users can view own logs or admin views all" on public.connection_logs;
 create policy "Users can view own logs or admin views all"
   on public.connection_logs for select
@@ -105,8 +135,19 @@ create policy "Authenticated users can insert own logs"
   on public.connection_logs for insert
   with check (auth.uid() = user_id or public.is_admin());
 
+-- signup_bonus_logs policies
+drop policy if exists "Users can insert own signup bonus log" on public.signup_bonus_logs;
+create policy "Users can insert own signup bonus log"
+  on public.signup_bonus_logs for insert
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users can view own signup bonus log or admin" on public.signup_bonus_logs;
+create policy "Users can view own signup bonus log or admin"
+  on public.signup_bonus_logs for select
+  using (auth.uid() = user_id or public.is_admin());
+
 -- ==========================================================
--- ตาราง promo_codes และฟังก์ชันแลกโค้ดเครดิตอย่างปลอดภัย (Atomic RPC)
+-- promo_codes + redeem RPC
 -- ==========================================================
 create table if not exists public.promo_codes (
   code text primary key,
@@ -133,7 +174,6 @@ create policy "Authenticated users can read active promo_codes"
   on public.promo_codes for select
   using (auth.uid() is not null and disabled = false);
 
--- ฟังก์ชันแลกโค้ดเครดิตบน Supabase (ป้องกันการใช้ซ้ำและบวกยอด balance อัตโนมัติ)
 create or replace function public.redeem_promo_code(p_code text, p_email text default null)
 returns jsonb
 language plpgsql
@@ -211,3 +251,70 @@ begin
   );
 end;
 $$;
+
+-- ==========================================================
+-- RPC ซื้อแพ็กเกจ (หักเครดิต + อัปเดต plan แบบ atomic)
+-- ==========================================================
+create or replace function public.purchase_package(
+  p_price numeric,
+  p_plan_name text,
+  p_carrier text default null
+)
+returns jsonb
+language plpgsql
+security definer set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_balance numeric(10,2);
+  v_new_balance numeric(10,2);
+  v_plan text;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'message', 'กรุณาเข้าสู่ระบบก่อน');
+  end if;
+
+  if p_price is null or p_price <= 0 then
+    return jsonb_build_object('ok', false, 'message', 'ราคาแพ็กเกจไม่ถูกต้อง');
+  end if;
+
+  select balance into v_balance
+  from public.profiles
+  where id = v_uid
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'message', 'ไม่พบโปรไฟล์ผู้ใช้');
+  end if;
+
+  if v_balance < p_price then
+    return jsonb_build_object(
+      'ok', false,
+      'message', 'ยอดเงินไม่เพียงพอ',
+      'balance', v_balance
+    );
+  end if;
+
+  v_new_balance := v_balance - p_price;
+  v_plan := trim(coalesce(p_plan_name, ''));
+  if p_carrier is not null and trim(p_carrier) <> '' then
+    v_plan := v_plan || ' (' || split_part(trim(p_carrier), ' — ', 1) || ')';
+  end if;
+
+  update public.profiles
+  set balance = v_new_balance,
+      plan = v_plan,
+      updated_at = now()
+  where id = v_uid;
+
+  return jsonb_build_object(
+    'ok', true,
+    'new_balance', v_new_balance,
+    'plan', v_plan,
+    'price', p_price
+  );
+end;
+$$;
+
+grant execute on function public.redeem_promo_code(text, text) to authenticated;
+grant execute on function public.purchase_package(numeric, text, text) to authenticated;

@@ -166,26 +166,35 @@
                 tip.textContent = 'คำแนะนำ NT / Finn Mobile: เหมาะกับซิมเทพ/เน็ตไม่จำกัด หรือ Wi-Fi ทั่วไป เชื่อมต่อได้ทันทีโดยไม่ต้องปรับแต่งเพิ่ม';
             }
         }
-        function buyPlan(name, price, carrierSelectId) {
+        async function buyPlan(name, price, carrierSelectId) {
             const user = getCurrentUser();
             if (!user) {
                 alert('กรุณาเข้าสู่ระบบก่อนสั่งซื้อแพ็กเกจ');
                 window.location.href = 'login.html';
                 return;
             }
-            if ((user.balance || 0) < price) {
-                alert('ยอดเงินไม่เพียงพอ กรุณาเติมเงินก่อนทำรายการ');
-                window.location.href = 'topup.html';
-                return;
-            }
+
             const carrierEl = carrierSelectId ? document.getElementById(carrierSelectId) : null;
             const carrier = carrierEl ? carrierEl.value : 'AIS — โปรเน็ตไม่อั้น / Social';
-            user.balance -= price;
-            user.plan = name + ' (' + carrier.split(' — ')[0] + ')';
-            user.carrierPromo = carrier;
-            saveUserSession(user);
-            addHistoryItem('ซื้อแพ็กเกจ ' + name + ' [' + carrier + ']', -price);
-            alert('สั่งซื้อแพ็กเกจ ' + name + ' สำหรับ ' + carrier + ' สำเร็จ!');
+
+            // ใช้ฟังก์ชันกลางที่บันทึกลง Supabase จริง
+            if (typeof purchasePackage !== 'function') {
+                alert('ระบบซื้อแพ็กเกจยังไม่พร้อม กรุณารีเฟรชหน้าแล้วลองใหม่');
+                return;
+            }
+
+            const result = await purchasePackage(name, price, carrier);
+            if (!result.ok) {
+                if (result.message && result.message.indexOf('ไม่เพียงพอ') !== -1) {
+                    alert(result.message);
+                    window.location.href = 'topup.html';
+                    return;
+                }
+                alert(result.message || 'ซื้อแพ็กเกจไม่สำเร็จ');
+                return;
+            }
+
+            alert('สั่งซื้อแพ็กเกจ ' + name + ' สำหรับ ' + carrier + ' สำเร็จ!\nยอดคงเหลือ ฿' + Number(result.newBalance).toFixed(2));
             window.location.href = 'dashboard.html';
         }
     </script>

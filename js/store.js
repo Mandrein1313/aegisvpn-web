@@ -374,6 +374,131 @@ async function deletePromoCodeFromSupabase(code) {
     }
 }
 
+/**
+ * ซื้อแพ็กเกจ: หักเครดิต + อัปเดต plan ลง Supabase จริง
+ * ใช้ RPC purchase_package ถ้ามี ไม่งั้น fallback อัปเดต profiles โดยตรง
+ */
+async function purchasePackage(planName, price, carrier = '') {
+    const activeUser = getCurrentUser();
+    if (!activeUser || (!activeUser.id && !activeUser.email)) {
+        return { ok: false, message: 'กรุณาเข้าสู่ระบบก่อนสั่งซื้อแพ็กเกจ' };
+    }
+
+    const cost = Number(price);
+    if (!Number.isFinite(cost) || cost <= 0) {
+        return { ok: false, message: 'ราคาแพ็กเกจไม่ถูกต้อง' };
+    }
+
+    const sb = getSupabaseClient();
+
+    // --- ทางหลัก: RPC atomic ---
+    if (sb && activeUser.id) {
+        try {
+            const { data, error } = await sb.rpc('purchase_package', {
+                p_price: cost,
+                p_plan_name: planName,
+                p_carrier: carrier || null
+            });
+
+            if (!error && data) {
+                if (!data.ok) {
+                    return {
+                        ok: false,
+                        message: data.message || 'ไม่สามารถซื้อแพ็กเกจได้',
+                        balance: data.balance != null ? Number(data.balance) : undefined
+                    };
+                }
+
+                const newBal = Number(data.new_balance);
+                const newPlan = data.plan || planName;
+
+                activeUser.balance = newBal;
+                activeUser.plan = newPlan;
+                activeUser.carrierPromo = carrier || activeUser.carrierPromo || '';
+                saveUserSession(activeUser);
+                addHistoryItem('ซื้อแพ็กเกจ ' + planName + (carrier ? ' [' + carrier + ']' : ''), -cost, activeUser.email);
+
+                return {
+                    ok: true,
+                    newBalance: newBal,
+                    plan: newPlan,
+                    source: 'rpc'
+                };
+            }
+        } catch (_) {
+            // ตกไป fallback ด้านล่าง
+        }
+    }
+
+    // --- fallback: อ่านยอดจาก DB แล้วอัปเดต ---
+    let currentBal = Number(activeUser.balance || 0);
+    if (sb && activeUser.id) {
+        try {
+            const { data: row } = await sb
+                .from('profiles')
+                .select('balance, plan')
+                .eq('id', activeUser.id)
+                .maybeSingle();
+            if (row && row.balance != null) {
+                currentBal = Number(row.balance);
+            }
+        } catch (_) {}
+    }
+
+    if (currentBal < cost) {
+        return { ok: false, message: 'ยอดเงินไม่เพียงพอ กรุณาเติมเงินก่อนทำรายการ', balance: currentBal };
+    }
+
+    const newBal = currentBal - cost;
+    let newPlan = planName;
+    if (carrier) {
+        newPlan = planName + ' (' + String(carrier).split(' — ')[0] + ')';
+    }
+
+    if (sb && activeUser.id) {
+        try {
+            const { data: updated, error } = await sb
+                .from('profiles')
+                .update({
+                    balance: newBal,
+                    plan: newPlan,
+                    updated_at: new Date().toISOString()
+                })
+                .eq('id', activeUser.id)
+                .select('balance, plan')
+                .maybeSingle();
+
+            if (error) {
+                return { ok: false, message: 'บันทึกยอดลงฐานข้อมูลไม่สำเร็จ: ' + (error.message || '') };
+            }
+
+            if (updated && updated.balance != null) {
+                activeUser.balance = Number(updated.balance);
+                activeUser.plan = updated.plan || newPlan;
+            } else {
+                activeUser.balance = newBal;
+                activeUser.plan = newPlan;
+            }
+        } catch (e) {
+            return { ok: false, message: 'เกิดข้อผิดพลาดขณะบันทึก: ' + (e?.message || '') };
+        }
+    } else {
+        activeUser.balance = newBal;
+        activeUser.plan = newPlan;
+    }
+
+    activeUser.carrierPromo = carrier || activeUser.carrierPromo || '';
+    saveUserSession(activeUser);
+    addHistoryItem('ซื้อแพ็กเกจ ' + planName + (carrier ? ' [' + carrier + ']' : ''), -cost, activeUser.email);
+
+    return {
+        ok: true,
+        newBalance: Number(activeUser.balance),
+        plan: activeUser.plan,
+        source: sb ? 'direct' : 'local'
+    };
+}
+
 async function redeemPromoCodeUnified(rawCodeInput, currentUserObj = null) {
     const rawCode = String(rawCodeInput || '').trim().toUpperCase();
     if (!rawCode) {
