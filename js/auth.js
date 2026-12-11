@@ -225,7 +225,7 @@ async function syncEmailUserWithSupabase(supaUser, customName = '', remember = t
 }
 
 // ==========================================
-// 5. สมัครสมาชิก / ยืนยันอีเมล / เข้าสู่ระบบ
+// 5. สมัครสมาชิก / เข้าสู่ระบบ / ลืมรหัสผ่าน
 // ==========================================
 async function registerAccountWithEmail(displayName, email, password) {
     hideAlert();
@@ -239,7 +239,7 @@ async function registerAccountWithEmail(displayName, email, password) {
         const cleanName = displayName.trim();
         const cleanEmail = email.trim().toLowerCase();
 
-        showAlert('กำลังสร้างบัญชีและส่งอีเมลยืนยัน...', false);
+        showAlert('กำลังสร้างบัญชี...', false);
         const { data, error } = await sb.auth.signUp({
             email: cleanEmail,
             password,
@@ -257,8 +257,20 @@ async function registerAccountWithEmail(displayName, email, password) {
             return 'ERROR';
         }
 
-        if (data?.session?.user) {
-            const synced = await syncEmailUserWithSupabase(data.session.user, cleanName, true);
+        let activeUser = data?.session?.user || data?.user || null;
+
+        if (!data?.session?.user) {
+            const signInRes = await sb.auth.signInWithPassword({
+                email: cleanEmail,
+                password
+            });
+            if (!signInRes.error && signInRes.data?.user) {
+                activeUser = signInRes.data.user;
+            }
+        }
+
+        if (activeUser) {
+            const synced = await syncEmailUserWithSupabase(activeUser, cleanName, true);
             if (!synced) {
                 await sb.auth.signOut().catch(() => {});
                 showAlert('บัญชีนี้ถูกระงับการใช้งานชั่วคราว');
@@ -269,79 +281,15 @@ async function registerAccountWithEmail(displayName, email, password) {
             return 'LOGGED_IN';
         }
 
-        showAlert('สร้างบัญชีเรียบร้อย! ระบบส่งอีเมลยืนยันไปที่ ' + cleanEmail + ' แล้ว กรุณาเปิดอีเมลเพื่อยืนยันตัวตน', false);
-        return 'VERIFY_REQUIRED';
+        showAlert('สร้างบัญชีแล้ว กรุณาสลับไปแท็บ "เข้าสู่ระบบ" แล้วกรอกอีเมลและรหัสผ่าน', false);
+        return 'DONE';
     } catch (err) {
         showAlert('เกิดข้อผิดพลาดระหว่างสมัครสมาชิก: ' + (err?.message || 'โปรดลองใหม่อีกครั้ง'));
         return 'ERROR';
     }
 }
 
-async function verifyRegisteredEmailOtp(email, token, displayName = '') {
-    hideAlert();
-    const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
-    if (!sb) {
-        return showAlert('ไม่พบการเชื่อมต่อ Supabase กรุณารีเฟรชหน้าเว็บอีกครั้ง');
-    }
-
-    try {
-        const cleanEmail = email.trim().toLowerCase();
-        const cleanToken = token.trim();
-        const cleanName = displayName.trim();
-
-        showAlert('กำลังตรวจสอบรหัสยืนยันอีเมล...', false);
-        let res = await sb.auth.verifyOtp({
-            email: cleanEmail,
-            token: cleanToken,
-            type: 'signup'
-        });
-
-        if (res.error) {
-            res = await sb.auth.verifyOtp({
-                email: cleanEmail,
-                token: cleanToken,
-                type: 'email'
-            });
-        }
-
-        if (res.error) {
-            return showAlert('รหัสยืนยันไม่ถูกต้องหรือหมดอายุแล้ว: ' + res.error.message);
-        }
-
-        const synced = await syncEmailUserWithSupabase(res.data?.user, cleanName, true);
-        if (!synced) {
-            await sb.auth.signOut().catch(() => {});
-            return showAlert('บัญชีนี้ถูกระงับการใช้งานชั่วคราว');
-        }
-
-        showAlert('ยืนยันอีเมลสำเร็จ กำลังเข้าสู่แดชบอร์ด...', false);
-        window.location.href = getRedirectUrl();
-    } catch (err) {
-        showAlert('เกิดข้อผิดพลาดระหว่างยืนยันรหัส: ' + (err?.message || 'โปรดลองใหม่อีกครั้ง'));
-    }
-}
-
-async function resendSignupEmailCode(email) {
-    hideAlert();
-    const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
-    if (!sb) return;
-
-    const { error } = await sb.auth.resend({
-        type: 'signup',
-        email: email.trim().toLowerCase(),
-        options: {
-            emailRedirectTo: getRedirectUrl()
-        }
-    });
-
-    if (error) {
-        showAlert('ส่งอีเมลซ้ำไม่สำเร็จ: ' + error.message);
-    } else {
-        showAlert('ส่งอีเมลยืนยันใหม่ไปที่ ' + email + ' แล้ว (กรุณาเช็กกล่องหลักและโฟลเดอร์ Spam)', false);
-    }
-}
-
-async function loginAccountWithEmail(email, password, remember = true, silentIfUnconfirmed = false) {
+async function loginAccountWithEmail(email, password, remember = true) {
     hideAlert();
     const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
     if (!sb) {
@@ -351,7 +299,7 @@ async function loginAccountWithEmail(email, password, remember = true, silentIfU
 
     try {
         const cleanEmail = email.trim().toLowerCase();
-        showAlert('กำลังตรวจสอบบัญชี...', false);
+        showAlert('กำลังเข้าสู่ระบบ...', false);
 
         const { data, error } = await sb.auth.signInWithPassword({
             email: cleanEmail,
@@ -359,12 +307,6 @@ async function loginAccountWithEmail(email, password, remember = true, silentIfU
         });
 
         if (error) {
-            if (/email not confirmed/i.test(error.message)) {
-                if (!silentIfUnconfirmed) {
-                    showAlert('บัญชีนี้ยังไม่ยืนยันอีเมล กรุณาเปิดอีเมลที่ส่งไปเพื่อยืนยันตัวตนก่อนเข้าสู่ระบบ', false);
-                }
-                return 'VERIFY_REQUIRED';
-            }
             showAlert('เข้าสู่ระบบไม่สำเร็จ: ' + error.message);
             return 'ERROR';
         }
@@ -376,7 +318,7 @@ async function loginAccountWithEmail(email, password, remember = true, silentIfU
             return 'ERROR';
         }
 
-        showAlert('ยืนยันและเข้าสู่ระบบสำเร็จ กำลังเข้าสู่แดชบอร์ด...', false);
+        showAlert('เข้าสู่ระบบสำเร็จ กำลังเข้าสู่แดชบอร์ด...', false);
         window.location.href = getRedirectUrl();
         return 'LOGGED_IN';
     } catch (err) {
@@ -401,6 +343,9 @@ async function sendResetPasswordEmail(email) {
     }
 }
 
+// ==========================================
+// 6. ตรวจสอบ Session อัตโนมัติเมื่อเปิดหน้าเว็บ
+// ==========================================
 (async function initEmailAuthSession() {
     const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
     if (!sb) return;

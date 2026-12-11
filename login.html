@@ -122,44 +122,6 @@
             </button>
         </form>
 
-        <!-- FORM 3: ยืนยันอีเมลหลังสร้างบัญชี -->
-        <form id="verifySignupForm" onsubmit="handleVerifySignupSubmit(event)" class="hidden space-y-4">
-            <div class="text-center">
-                <h2 class="text-lg font-bold text-white">ยืนยันอีเมลของคุณ</h2>
-                <p class="text-xs text-slate-400 mt-1 leading-relaxed">
-                    ระบบส่งอีเมลยืนยันไปที่ด้านล่างแล้ว<br>
-                    กดปุ่มยืนยันในอีเมล หรือกรอกรหัสตัวเลข (หากอีเมลส่งรหัสมา)
-                </p>
-                <p id="verifyTargetEmail" class="text-sm font-semibold text-sky-300 mt-1.5 break-all"></p>
-            </div>
-
-            <div>
-                <label for="signupOtpCode" class="block text-xs font-medium text-slate-300 mb-1.5">รหัสตัวเลขยืนยัน (ถ้ามีในอีเมล)</label>
-                <input id="signupOtpCode" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8"
-                    placeholder="กรอกรหัสตัวเลข"
-                    class="w-full px-4 py-3.5 rounded-2xl bg-[#111b33] border border-slate-700/80 text-center text-xl tracking-[0.35em] font-bold text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 transition">
-            </div>
-
-            <button type="submit" id="verifySignupBtn"
-                class="w-full py-3.5 px-4 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-base shadow-lg shadow-emerald-600/25 transition active:scale-[0.99]">
-                ยืนยันรหัสและเข้าใช้งาน
-            </button>
-
-            <button type="button" onclick="checkConfirmedAndLogin()"
-                class="w-full py-2.5 px-4 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 text-xs sm:text-sm font-medium text-sky-300 transition">
-                กดลิงก์ในอีเมลแล้ว / ตรวจสอบสถานะการยืนยัน
-            </button>
-
-            <div class="flex items-center justify-between text-xs pt-1">
-                <button type="button" onclick="cancelVerifyStep()" class="text-slate-400 hover:text-white transition">
-                    ← กลับไปแก้ไขข้อมูล
-                </button>
-                <button type="button" onclick="resendSignupVerification()" class="text-sky-400 hover:text-sky-300 transition">
-                    ส่งอีเมลยืนยันอีกครั้ง
-                </button>
-            </div>
-        </form>
-
         <p class="text-[11px] text-center text-slate-500 mt-6 leading-relaxed">
             การสมัครและเข้าสู่ระบบถือว่าคุณยอมรับ<a href="tos.html" class="text-slate-400 hover:text-slate-300 underline underline-offset-2 mx-1">ข้อกำหนดการให้บริการ</a>และ<a href="privacy.html" class="text-slate-400 hover:text-slate-300 underline underline-offset-2 ml-1">นโยบายความเป็นส่วนตัว</a>
         </p>
@@ -167,24 +129,16 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="js/store.js"></script>
-    <script src="js/auth.js?v=31"></script>
+    <script src="js/auth.js?v=32"></script>
     <script src="js/contact.js?v=26"></script>
     <script src="js/sound.js?v=21"></script>
     <script>
-        let pendingSignupEmail = '';
-        let pendingSignupName = '';
-        let pendingSignupPassword = '';
-
         function switchAuthTab(mode) {
             if (typeof hideAlert === 'function') hideAlert();
             const loginForm = document.getElementById('loginForm');
             const signupForm = document.getElementById('signupForm');
-            const verifyForm = document.getElementById('verifySignupForm');
             const tabLogin = document.getElementById('tabLoginBtn');
             const tabSignup = document.getElementById('tabSignupBtn');
-
-            verifyForm.classList.add('hidden');
-            document.getElementById('authTabBar').classList.remove('hidden');
 
             if (mode === 'login') {
                 loginForm.classList.remove('hidden');
@@ -205,23 +159,6 @@
             input.type = input.type === 'password' ? 'text' : 'password';
         }
 
-        function showVerifySignupStep(email, name, password = '') {
-            pendingSignupEmail = email;
-            pendingSignupName = name;
-            if (password) pendingSignupPassword = password;
-
-            document.getElementById('verifyTargetEmail').textContent = email;
-            document.getElementById('authTabBar').classList.add('hidden');
-            document.getElementById('loginForm').classList.add('hidden');
-            document.getElementById('signupForm').classList.add('hidden');
-            document.getElementById('verifySignupForm').classList.remove('hidden');
-            document.getElementById('signupOtpCode').value = '';
-        }
-
-        function cancelVerifyStep() {
-            switchAuthTab('signup');
-        }
-
         async function handleSignupSubmit(event) {
             event.preventDefault();
             const name = document.getElementById('signupName').value.trim();
@@ -240,40 +177,7 @@
             }
 
             if (typeof registerAccountWithEmail === 'function') {
-                const result = await registerAccountWithEmail(name, email, password);
-                if (result === 'VERIFY_REQUIRED') {
-                    showVerifySignupStep(email, name, password);
-                }
-            }
-        }
-
-        async function handleVerifySignupSubmit(event) {
-            event.preventDefault();
-            const token = document.getElementById('signupOtpCode').value.trim();
-            if (!token) {
-                return showAlert('กรุณากรอกรหัสตัวเลขจากอีเมล หรือกดปุ่ม "กดลิงก์ในอีเมลแล้ว" ด้านล่าง');
-            }
-            if (typeof verifyRegisteredEmailOtp === 'function') {
-                await verifyRegisteredEmailOtp(pendingSignupEmail, token, pendingSignupName);
-            }
-        }
-
-        async function checkConfirmedAndLogin() {
-            if (!pendingSignupEmail) return;
-            if (pendingSignupPassword && typeof loginAccountWithEmail === 'function') {
-                const res = await loginAccountWithEmail(pendingSignupEmail, pendingSignupPassword, true, true);
-                if (res === 'VERIFY_REQUIRED') {
-                    showAlert('ยังไม่พบการยืนยันอีเมล กรุณาเปิดกล่องจดหมาย ' + pendingSignupEmail + ' แล้วกดปุ่มยืนยันในอีเมลก่อนครับ');
-                }
-            } else {
-                showAlert('กรุณาเปิดกล่องจดหมาย ' + pendingSignupEmail + ' แล้วกดปุ่มยืนยันในอีเมล จากนั้นสลับไปแท็บ "เข้าสู่ระบบ" เพื่อกรอกอีเมลและรหัสผ่านครับ', false);
-            }
-        }
-
-        async function resendSignupVerification() {
-            if (!pendingSignupEmail) return;
-            if (typeof resendSignupEmailCode === 'function') {
-                await resendSignupEmailCode(pendingSignupEmail);
+                await registerAccountWithEmail(name, email, password);
             }
         }
 
@@ -284,10 +188,7 @@
             const remember = document.getElementById('rememberMe').checked;
 
             if (typeof loginAccountWithEmail === 'function') {
-                const result = await loginAccountWithEmail(email, password, remember, false);
-                if (result === 'VERIFY_REQUIRED') {
-                    showVerifySignupStep(email, '', password);
-                }
+                await loginAccountWithEmail(email, password, remember);
             }
         }
 
