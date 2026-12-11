@@ -72,7 +72,7 @@
                         <li>✓ เซิร์ฟเวอร์ไทยและสิงคโปร์</li>
                     </ul>
                 </div>
-                                <div class="mb-4 space-y-2">
+                <div class="mb-4 space-y-2">
                     <label class="block text-xs font-semibold text-slate-300">เลือกค่ายมือถือ / โปรเน็ตที่ใช้งาน</label>
                     <select id="carrier-1d" onchange="updateCarrierTip('carrier-1d')" class="w-full bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-100 focus:border-blue-500 outline-none">
                         <option value="AIS — โปรเสริม Social / เล่นเกมไม่จำกัด">AIS — โปรเสริม Social / เล่นเกมไม่จำกัด</option>
@@ -100,7 +100,7 @@
                         <li>✓ เซิร์ฟเวอร์ทุกประเทศ + เส้นทางลด Ping</li>
                     </ul>
                 </div>
-                                <div class="mb-4 space-y-2">
+                <div class="mb-4 space-y-2">
                     <label class="block text-xs font-semibold text-slate-300">เลือกค่ายมือถือ / โปรเน็ตที่ใช้งาน</label>
                     <select id="carrier-7d" onchange="updateCarrierTip('carrier-7d')" class="w-full bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-100 focus:border-blue-500 outline-none">
                         <option value="AIS — โปรเสริม Social / เล่นเกมไม่จำกัด">AIS — โปรเสริม Social / เล่นเกมไม่จำกัด</option>
@@ -129,7 +129,7 @@
                         <li>✓ เซิร์ฟเวอร์ทุกประเทศ + เส้นทางลด Ping</li>
                     </ul>
                 </div>
-                                <div class="mb-4 space-y-2">
+                <div class="mb-4 space-y-2">
                     <label class="block text-xs font-semibold text-slate-300">เลือกค่ายมือถือ / โปรเน็ตที่ใช้งาน</label>
                     <select id="carrier-30d" onchange="updateCarrierTip('carrier-30d')" class="w-full bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-100 focus:border-blue-500 outline-none">
                         <option value="AIS — โปรเสริม Social / เล่นเกมไม่จำกัด">AIS — โปรเสริม Social / เล่นเกมไม่จำกัด</option>
@@ -149,6 +149,7 @@
         </div>
     </main>
 
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="js/store.js"></script>
     <script>
         function updateCarrierTip(selectId) {
@@ -166,6 +167,7 @@
                 tip.textContent = 'คำแนะนำ NT / Finn Mobile: เหมาะกับซิมเทพ/เน็ตไม่จำกัด หรือ Wi-Fi ทั่วไป เชื่อมต่อได้ทันทีโดยไม่ต้องปรับแต่งเพิ่ม';
             }
         }
+
         async function buyPlan(name, price, carrierSelectId) {
             const user = getCurrentUser();
             if (!user) {
@@ -177,7 +179,6 @@
             const carrierEl = carrierSelectId ? document.getElementById(carrierSelectId) : null;
             const carrier = carrierEl ? carrierEl.value : 'AIS — โปรเน็ตไม่อั้น / Social';
 
-            // ใช้ฟังก์ชันกลางที่บันทึกลง Supabase จริง
             if (typeof purchasePackage !== 'function') {
                 alert('ระบบซื้อแพ็กเกจยังไม่พร้อม กรุณารีเฟรชหน้าแล้วลองใหม่');
                 return;
