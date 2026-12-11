@@ -17,7 +17,7 @@ function getRedirectUrl() {
     return window.location.origin + window.location.pathname.replace(/login\.html$/i, 'dashboard.html');
 }
 
-async function syncEmailUserWithSupabase(supaUser, customName = '') {
+async function syncEmailUserWithSupabase(supaUser, customName = '', remember = true) {
     if (!supaUser) return null;
 
     const meta = supaUser.user_metadata || {};
@@ -62,30 +62,31 @@ async function syncEmailUserWithSupabase(supaUser, customName = '') {
     }
 
     if (typeof saveUserSession === 'function') {
-        saveUserSession(userObj, true);
+        saveUserSession(userObj, remember);
     }
 
     return userObj;
 }
 
-async function requestEmailOtp(email, displayName) {
+// 1. สมัครสมาชิกด้วย ชื่อ + อีเมล + รหัสผ่าน แล้วส่งรหัสยืนยันไปที่อีเมล
+async function registerAccountWithEmail(displayName, email, password) {
     hideAlert();
     const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
-
     if (!sb) {
         showAlert('ไม่พบการเชื่อมต่อ Supabase กรุณารีเฟรชหน้าเว็บอีกครั้ง');
-        return false;
+        return 'ERROR';
     }
 
     try {
-        const cleanEmail = email.trim().toLowerCase();
         const cleanName = displayName.trim();
+        const cleanEmail = email.trim().toLowerCase();
 
-        showAlert('กำลังส่งรหัสยืนยันไปที่อีเมล...', false);
-        const { error } = await sb.auth.signInWithOtp({
+        showAlert('กำลังสร้างบัญชีและส่งรหัสยืนยันไปที่อีเมล...', false);
+        const { data, error } = await sb.auth.signUp({
             email: cleanEmail,
+            password,
             options: {
-                shouldCreateUser: true,
+                emailRedirectTo: getRedirectUrl(),
                 data: {
                     full_name: cleanName,
                     name: cleanName
@@ -94,22 +95,36 @@ async function requestEmailOtp(email, displayName) {
         });
 
         if (error) {
-            showAlert('ส่งรหัสไม่สำเร็จ: ' + error.message);
-            return false;
+            showAlert('สมัครสมาชิกไม่สำเร็จ: ' + error.message);
+            return 'ERROR';
         }
 
-        showAlert('ส่งรหัสตัวเลขไปที่ ' + cleanEmail + ' แล้ว กรุณาเปิดอีเมลแล้วนำรหัสมากรอกด้านล่าง', false);
-        return true;
+        // ถ้าปิด Confirm email ใน Supabase ระบบจะเข้าสู่ระบบให้ทันที
+        if (data?.session?.user) {
+            const synced = await syncEmailUserWithSupabase(data.session.user, cleanName, true);
+            if (!synced) {
+                await sb.auth.signOut().catch(() => {});
+                showAlert('บัญชีนี้ถูกระงับการใช้งานชั่วคราว');
+                return 'ERROR';
+            }
+            showAlert('สมัครสมาชิกสำเร็จ กำลังเข้าสู่แดชบอร์ด...', false);
+            window.location.href = getRedirectUrl();
+            return 'LOGGED_IN';
+        }
+
+        // ถ้าเปิด Confirm email ไว้ ให้ผู้ใช้กรอกรหัสตัวเลขที่ได้รับในอีเมล
+        showAlert('สร้างบัญชีเรียบร้อย! กรุณากรอกรหัสตัวเลขที่ส่งไปยัง ' + cleanEmail, false);
+        return 'VERIFY_REQUIRED';
     } catch (err) {
-        showAlert('เกิดข้อผิดพลาดระหว่างส่งรหัส: ' + (err?.message || 'โปรดลองใหม่อีกครั้ง'));
-        return false;
+        showAlert('เกิดข้อผิดพลาดระหว่างสมัครสมาชิก: ' + (err?.message || 'โปรดลองใหม่อีกครั้ง'));
+        return 'ERROR';
     }
 }
 
-async function verifyEmailOtp(email, token, displayName) {
+// 2. ยืนยันรหัสตัวเลขที่ได้รับจากอีเมลหลังสมัครสมาชิก
+async function verifyRegisteredEmailOtp(email, token, displayName = '') {
     hideAlert();
     const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
-
     if (!sb) {
         return showAlert('ไม่พบการเชื่อมต่อ Supabase กรุณารีเฟรชหน้าเว็บอีกครั้ง');
     }
@@ -119,20 +134,18 @@ async function verifyEmailOtp(email, token, displayName) {
         const cleanToken = token.trim();
         const cleanName = displayName.trim();
 
-        showAlert('กำลังตรวจสอบรหัสยืนยัน...', false);
-
-        // ลองยืนยันแบบ email (Magic Link / OTP) ก่อน หากไม่ผ่านลองแบบ signup
+        showAlert('กำลังตรวจสอบรหัสยืนยันอีเมล...', false);
         let res = await sb.auth.verifyOtp({
             email: cleanEmail,
             token: cleanToken,
-            type: 'email'
+            type: 'signup'
         });
 
         if (res.error) {
             res = await sb.auth.verifyOtp({
                 email: cleanEmail,
                 token: cleanToken,
-                type: 'signup'
+                type: 'email'
             });
         }
 
@@ -140,22 +153,95 @@ async function verifyEmailOtp(email, token, displayName) {
             return showAlert('รหัสยืนยันไม่ถูกต้องหรือหมดอายุแล้ว: ' + res.error.message);
         }
 
-        if (cleanName) {
-            await sb.auth.updateUser({
-                data: { full_name: cleanName, name: cleanName }
-            }).catch(() => {});
-        }
-
-        const synced = await syncEmailUserWithSupabase(res.data?.user, cleanName);
+        const synced = await syncEmailUserWithSupabase(res.data?.user, cleanName, true);
         if (!synced) {
             await sb.auth.signOut().catch(() => {});
-            return showAlert('บัญชีนี้ถูกระงับการใช้งานชั่วคราว กรุณาติดต่อผู้ดูแลระบบ');
+            return showAlert('บัญชีนี้ถูกระงับการใช้งานชั่วคราว');
         }
 
-        showAlert('ยืนยันสำเร็จ กำลังเข้าสู่แดชบอร์ด...', false);
+        showAlert('ยืนยันอีเมลสำเร็จ กำลังเข้าสู่แดชบอร์ด...', false);
         window.location.href = getRedirectUrl();
     } catch (err) {
-        showAlert('เกิดข้อผิดพลาดระหว่างตรวจสอบรหัส: ' + (err?.message || 'โปรดลองใหม่อีกครั้ง'));
+        showAlert('เกิดข้อผิดพลาดระหว่างยืนยันรหัส: ' + (err?.message || 'โปรดลองใหม่อีกครั้ง'));
+    }
+}
+
+// ส่งรหัสยืนยันการสมัครซ้ำ
+async function resendSignupEmailCode(email) {
+    hideAlert();
+    const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
+    if (!sb) return;
+
+    const { error } = await sb.auth.resend({
+        type: 'signup',
+        email: email.trim().toLowerCase()
+    });
+
+    if (error) {
+        showAlert('ส่งรหัสซ้ำไม่สำเร็จ: ' + error.message);
+    } else {
+        showAlert('ส่งรหัสยืนยันใหม่ไปที่ ' + email + ' แล้ว', false);
+    }
+}
+
+// 3. เข้าสู่ระบบด้วยอีเมลและรหัสผ่าน (สำหรับผู้ที่สมัครและยืนยันแล้ว)
+async function loginAccountWithEmail(email, password, remember = true) {
+    hideAlert();
+    const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
+    if (!sb) {
+        showAlert('ไม่พบการเชื่อมต่อ Supabase กรุณารีเฟรชหน้าเว็บอีกครั้ง');
+        return 'ERROR';
+    }
+
+    try {
+        const cleanEmail = email.trim().toLowerCase();
+        showAlert('กำลังเข้าสู่ระบบ...', false);
+
+        const { data, error } = await sb.auth.signInWithPassword({
+            email: cleanEmail,
+            password
+        });
+
+        if (error) {
+            if (/email not confirmed/i.test(error.message)) {
+                await sb.auth.resend({ type: 'signup', email: cleanEmail }).catch(() => {});
+                showAlert('บัญชีนี้ยังไม่ยืนยันอีเมล ระบบได้ส่งรหัสไปที่อีเมลของคุณแล้ว กรุณากรอกรหัสยืนยัน', false);
+                return 'VERIFY_REQUIRED';
+            }
+            showAlert('เข้าสู่ระบบไม่สำเร็จ: ' + error.message);
+            return 'ERROR';
+        }
+
+        const synced = await syncEmailUserWithSupabase(data?.user, '', remember);
+        if (!synced) {
+            await sb.auth.signOut().catch(() => {});
+            showAlert('บัญชีนี้ถูกระงับการใช้งานชั่วคราว');
+            return 'ERROR';
+        }
+
+        showAlert('เข้าสู่ระบบสำเร็จ กำลังเข้าสู่แดชบอร์ด...', false);
+        window.location.href = getRedirectUrl();
+        return 'LOGGED_IN';
+    } catch (err) {
+        showAlert('เกิดข้อผิดพลาดระหว่างเข้าสู่ระบบ: ' + (err?.message || 'โปรดลองใหม่อีกครั้ง'));
+        return 'ERROR';
+    }
+}
+
+// ลืมรหัสผ่าน
+async function sendResetPasswordEmail(email) {
+    hideAlert();
+    const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
+    if (!sb) return;
+
+    const { error } = await sb.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+        redirectTo: getRedirectUrl()
+    });
+
+    if (error) {
+        showAlert('ส่งอีเมลรีเซ็ตรหัสผ่านไม่สำเร็จ: ' + error.message);
+    } else {
+        showAlert('ส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่ ' + email + ' แล้ว', false);
     }
 }
 
@@ -169,7 +255,7 @@ async function verifyEmailOtp(email, token, displayName) {
             const synced = await syncEmailUserWithSupabase(data.session.user);
             if (!synced) {
                 await sb.auth.signOut().catch(() => {});
-                showAlert('บัญชีนี้ถูกระงับการใช้งานชั่วคราว กรุณาติดต่อผู้ดูแลระบบ');
+                showAlert('บัญชีนี้ถูกระงับการใช้งานชั่วคราว');
                 return;
             }
 
