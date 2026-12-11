@@ -14,7 +14,7 @@ function navigateToPage(targetUrl) {
 }
 
 // จำกัดสิทธิ์ผู้ดูแลระบบให้เข้าได้เฉพาะอีเมลที่กำหนดเท่านั้น (แก้เป็นอีเมลของคุณ)
-const ALLOWED_ADMIN_EMAIL = 'kk0830582814@gmail.com';
+const ALLOWED_ADMIN_EMAIL = 'ministudio548@gmail.com';
 
 function isAllowedAdminEmail(email) {
     const clean = String(email || '').trim().toLowerCase();
@@ -26,7 +26,7 @@ function getAdminCredentials() {
     const saved = localStorage.getItem(ADMIN_CRED_KEY);
     if (saved) return JSON.parse(saved);
     return {
-        username: 'kk0830582814@gmail.com',
+        username: 'ministudio548@gmail.com',
         password: 'admin1234',
         pin: '123456'
     };
@@ -66,7 +66,7 @@ function grantAdminSession(adminEmail, authSource = 'local') {
 }
 
 function quickAdminLogin() {
-    const targetEmail = (ALLOWED_ADMIN_EMAIL || 'kk0830582814@gmail.com').trim().toLowerCase();
+    const targetEmail = (ALLOWED_ADMIN_EMAIL || 'ministudio548@gmail.com').trim().toLowerCase();
     grantAdminSession(targetEmail, 'quick-admin-pin');
 }
 
@@ -77,7 +77,7 @@ function handleAdminLogin(e) {
     const pin = (document.getElementById('adminPinInput')?.value || '').trim();
 
     const cred = getAdminCredentials();
-    const lockedEmail = (ALLOWED_ADMIN_EMAIL || cred.username || 'kk0830582814@gmail.com').trim().toLowerCase();
+    const lockedEmail = (ALLOWED_ADMIN_EMAIL || cred.username || 'ministudio548@gmail.com').trim().toLowerCase();
     const user = rawUser || lockedEmail;
 
     if (!isAllowedAdminEmail(lockedEmail) || user !== lockedEmail) {
