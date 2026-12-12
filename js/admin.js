@@ -1,11 +1,19 @@
 // ===== Live Support (Admin - Compatible with Threads RPC & Direct support_messages) =====
 let adminSupportActiveThreadId = null;
 let adminSupportActiveEmail = null;
+let adminSupportActiveUserId = null;
+let adminSupportRoomsCache = [];
 let adminSupportChannel = null;
 let adminSupportThreadsChannel = null;
 
 function escapeSupportHtml(value) {
-    return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    }[ch]));
 }
 
 function formatSupportDateTime(iso) {
@@ -21,17 +29,31 @@ async function loadSupportThreads() {
     const box = document.getElementById('adminSupportThreadList');
     const sb = getSupabaseClient();
     if (!box || !sb) return;
-    box.innerHTML = '<p class="p-3 text-sm text-slate-500">กำลังโหลด...</p>';
+
+    if (!box.dataset.loadedOnce) {
+        box.innerHTML = '<p class="p-3 text-sm text-slate-500">กำลังโหลด...</p>';
+    }
 
     try {
-        // ลองดึงจาก support_threads ก่อน
+        // 1. ลองดึงจาก support_threads ก่อน
         const { data: threadData, error: threadError } = await sb.from('support_threads')
             .select('id,user_id,status,last_message_at,last_message_preview,admin_unread,customer:profiles!support_threads_user_id_fkey(email,full_name)')
             .order('last_message_at', { ascending: false })
             .limit(50);
 
         if (!threadError && Array.isArray(threadData) && threadData.length > 0) {
-            const totalUnread = threadData.reduce((n, r) => n + Number(r.admin_unread || 0), 0);
+            adminSupportRoomsCache = threadData.map(r => ({
+                id: r.id,
+                userId: r.user_id || null,
+                email: (r.customer?.email || '').toLowerCase(),
+                name: r.customer?.full_name || r.customer?.email || r.user_id,
+                status: r.status || 'open',
+                last_message_at: r.last_message_at,
+                last_message_preview: r.last_message_preview || '',
+                unread: Number(r.admin_unread || 0)
+            }));
+
+            const totalUnread = adminSupportRoomsCache.reduce((n, r) => n + r.unread, 0);
             const badge = document.getElementById('adminSupportBadge');
             if (badge) {
                 if (totalUnread > 0) {
@@ -42,25 +64,24 @@ async function loadSupportThreads() {
                 }
             }
 
-            box.innerHTML = threadData.map(r => {
-                const email = r.customer?.email || '';
-                const name = r.customer?.full_name || email || r.user_id;
-                const active = Number(r.id) === Number(adminSupportActiveThreadId);
-                const unread = Number(r.admin_unread || 0);
-                return `<button type="button" onclick="openAdminSupportThread(${r.id}, '${escapeSupportHtml(email)}')" class="w-full text-left px-3 py-3 hover:bg-slate-800/60 transition ${active ? 'bg-slate-800/80 border-l-2 border-amber-400' : ''}">
+            box.innerHTML = adminSupportRoomsCache.map(r => {
+                const active = adminSupportActiveThreadId && Number(r.id) === Number(adminSupportActiveThreadId);
+                return `<button type="button" onclick="openAdminSupportThread(${r.id}, '${escapeSupportHtml(r.email)}')" class="w-full text-left px-3 py-3 hover:bg-slate-800/60 transition ${active ? 'bg-slate-800/80 border-l-2 border-amber-400' : ''}">
                     <div class="flex items-center justify-between gap-2">
-                        <p class="text-sm font-semibold text-white truncate">${escapeSupportHtml(name)}</p>
-                        ${unread ? `<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-500 text-white">${unread}</span>` : ''}
+                        <p class="text-sm font-semibold text-white truncate">${escapeSupportHtml(r.name)}</p>
+                        ${r.unread ? `<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-500 text-white">${r.unread}</span>` : ''}
                     </div>
                     <p class="text-[11px] text-slate-400 truncate mt-0.5">${escapeSupportHtml(r.last_message_preview || '')}</p>
-                    <p class="text-[10px] text-slate-500 mt-1">${escapeSupportHtml(r.status || 'open')} · ${formatSupportDateTime(r.last_message_at)}</p>
+                    <p class="text-[10px] text-slate-500 mt-1">${escapeSupportHtml(r.status)} · ${formatSupportDateTime(r.last_message_at)}</p>
                 </button>`;
             }).join('');
+
+            box.dataset.loadedOnce = '1';
             subscribeSupportThreadList();
             return;
         }
 
-        // Fallback: จัดกลุ่มห้องสนทนาจากตาราง support_messages โดยตรง
+        // 2. Fallback: จัดกลุ่มห้องสนทนาจากตาราง support_messages โดยตรง
         const { data: msgRows, error: msgError } = await sb.from('support_messages')
             .select('*')
             .order('created_at', { ascending: false })
@@ -77,20 +98,24 @@ async function loadSupportThreads() {
 
             if (!mapByEmail.has(emailKey)) {
                 mapByEmail.set(emailKey, {
-                    id: emailKey,
+                    id: null,
+                    userId: m.user_id || null,
                     email: m.user_email || emailKey,
                     name: m.user_name || (m.user_email ? m.user_email.split('@')[0] : emailKey),
+                    status: 'open',
                     last_message_at: m.created_at,
                     last_message_preview: textBody,
                     unread: isUnread ? 1 : 0
                 });
-            } else if (isUnread) {
-                mapByEmail.get(emailKey).unread += 1;
+            } else {
+                const existing = mapByEmail.get(emailKey);
+                if (!existing.userId && m.user_id) existing.userId = m.user_id;
+                if (isUnread) existing.unread += 1;
             }
         });
 
-        const rooms = Array.from(mapByEmail.values());
-        const totalUnread = rooms.reduce((n, r) => n + r.unread, 0);
+        adminSupportRoomsCache = Array.from(mapByEmail.values());
+        const totalUnread = adminSupportRoomsCache.reduce((n, r) => n + r.unread, 0);
         const badge = document.getElementById('adminSupportBadge');
         if (badge) {
             if (totalUnread > 0) {
@@ -101,13 +126,15 @@ async function loadSupportThreads() {
             }
         }
 
-        if (!rooms.length) {
+        if (!adminSupportRoomsCache.length) {
             box.innerHTML = '<p class="p-3 text-sm text-slate-500">ยังไม่มีห้องแชต</p>';
+            box.dataset.loadedOnce = '1';
+            subscribeSupportThreadList();
             return;
         }
 
-        box.innerHTML = rooms.map(r => {
-            const active = String(adminSupportActiveEmail || '').toLowerCase() === r.email.toLowerCase();
+        box.innerHTML = adminSupportRoomsCache.map(r => {
+            const active = adminSupportActiveEmail && String(adminSupportActiveEmail).toLowerCase() === r.email.toLowerCase();
             return `<button type="button" onclick="openAdminSupportThread(null, '${escapeSupportHtml(r.email)}')" class="w-full text-left px-3 py-3 hover:bg-slate-800/60 transition ${active ? 'bg-slate-800/80 border-l-2 border-amber-400' : ''}">
                 <div class="flex items-center justify-between gap-2">
                     <p class="text-sm font-semibold text-white truncate">${escapeSupportHtml(r.name)}</p>
@@ -117,6 +144,9 @@ async function loadSupportThreads() {
                 <p class="text-[10px] text-slate-500 mt-1">${escapeSupportHtml(r.email)} · ${formatSupportDateTime(r.last_message_at)}</p>
             </button>`;
         }).join('');
+
+        box.dataset.loadedOnce = '1';
+        subscribeSupportThreadList();
     } catch (err) {
         box.innerHTML = `<p class="p-3 text-sm text-rose-400">โหลดไม่สำเร็จ: ${escapeSupportHtml(err?.message || err)}</p>`;
     }
@@ -141,6 +171,16 @@ function subscribeSupportThreadList() {
 async function openAdminSupportThread(threadId, userEmail = null) {
     adminSupportActiveThreadId = threadId || null;
     adminSupportActiveEmail = userEmail ? String(userEmail).toLowerCase() : null;
+    adminSupportActiveUserId = null;
+
+    const cachedRoom = adminSupportRoomsCache.find(r =>
+        (threadId && Number(r.id) === Number(threadId)) ||
+        (adminSupportActiveEmail && String(r.email || '').toLowerCase() === adminSupportActiveEmail)
+    );
+    if (cachedRoom) {
+        if (!adminSupportActiveEmail && cachedRoom.email) adminSupportActiveEmail = cachedRoom.email;
+        if (cachedRoom.userId) adminSupportActiveUserId = cachedRoom.userId;
+    }
 
     const sb = getSupabaseClient();
     if (!sb) return;
@@ -154,6 +194,7 @@ async function openAdminSupportThread(threadId, userEmail = null) {
             .eq('id', threadId)
             .maybeSingle();
 
+        if (thread?.user_id) adminSupportActiveUserId = thread.user_id;
         if (thread?.customer?.email && !adminSupportActiveEmail) {
             adminSupportActiveEmail = String(thread.customer.email).toLowerCase();
         }
@@ -164,7 +205,7 @@ async function openAdminSupportThread(threadId, userEmail = null) {
             await sb.rpc('mark_support_read', { p_thread_id: threadId, p_as_admin: true });
         } catch (_) {}
     } else if (adminSupportActiveEmail) {
-        if (title) title.textContent = adminSupportActiveEmail.split('@')[0];
+        if (title) title.textContent = cachedRoom?.name || adminSupportActiveEmail.split('@')[0];
         if (sub) sub.textContent = adminSupportActiveEmail;
 
         try {
@@ -274,12 +315,17 @@ async function sendAdminSupportMessage(event) {
     }
 
     if (adminSupportActiveEmail) {
-        const { error: insErr } = await sb.from('support_messages').insert({
+        const insertPayload = {
             user_email: adminSupportActiveEmail,
             sender: 'admin',
             message: body,
             is_read: false
-        });
+        };
+        if (adminSupportActiveUserId) {
+            insertPayload.user_id = adminSupportActiveUserId;
+        }
+
+        const { error: insErr } = await sb.from('support_messages').insert(insertPayload);
         if (insErr) {
             alert('ส่งไม่สำเร็จ: ' + insErr.message);
             return;
