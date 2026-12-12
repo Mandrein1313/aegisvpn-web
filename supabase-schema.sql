@@ -22,7 +22,8 @@ create table if not exists public.profiles (
 alter table public.profiles
   add column if not exists signup_ip text,
   add column if not exists device_id text,
-  add column if not exists username text;
+  add column if not exists username text,
+  add column if not exists plan_expires_at timestamptz;
 
 create unique index if not exists profiles_username_uidx
   on public.profiles (lower(username))
@@ -281,6 +282,11 @@ declare
   v_balance numeric(10,2);
   v_new_balance numeric(10,2);
   v_plan text;
+  v_days int := 1;
+  v_old_expires timestamptz;
+  v_base timestamptz;
+  v_new_expires timestamptz;
+  v_plan_lower text;
 begin
   if v_uid is null then
     return jsonb_build_object('ok', false, 'message', 'กรุณาเข้าสู่ระบบก่อน');
@@ -290,7 +296,7 @@ begin
     return jsonb_build_object('ok', false, 'message', 'ราคาแพ็กเกจไม่ถูกต้อง');
   end if;
 
-  select balance into v_balance
+  select balance, plan_expires_at into v_balance, v_old_expires
   from public.profiles
   where id = v_uid
   for update;
@@ -313,9 +319,27 @@ begin
     v_plan := v_plan || ' (' || split_part(trim(p_carrier), ' — ', 1) || ')';
   end if;
 
+  v_plan_lower := lower(v_plan);
+  if v_plan_lower like '%1 เดือน%' or v_plan_lower like '%30 วัน%' or v_plan_lower like '%pro%' then
+    v_days := 30;
+  elsif v_plan_lower like '%7 วัน%' then
+    v_days := 7;
+  else
+    v_days := 1;
+  end if;
+
+  -- ต่อเวลาจากวันหมดอายุเดิมถ้ายังไม่หมด ไม่งั้นเริ่มจากตอนนี้
+  if v_old_expires is not null and v_old_expires > now() then
+    v_base := v_old_expires;
+  else
+    v_base := now();
+  end if;
+  v_new_expires := v_base + make_interval(days => v_days);
+
   update public.profiles
   set balance = v_new_balance,
       plan = v_plan,
+      plan_expires_at = v_new_expires,
       updated_at = now()
   where id = v_uid;
 
@@ -326,7 +350,9 @@ begin
     'ok', true,
     'new_balance', v_new_balance,
     'plan', v_plan,
-    'price', p_price
+    'price', p_price,
+    'plan_expires_at', v_new_expires,
+    'days_added', v_days
   );
 end;
 $$;

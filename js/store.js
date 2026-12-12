@@ -103,6 +103,8 @@ function buildUserObjectFromSupabase(supaUser, existingProfile = null) {
         role: existingProfile?.role || 'customer',
         balance: Number(existingProfile?.balance ?? 0),
         plan: existingProfile?.plan ?? null,
+        plan_expires_at: existingProfile?.plan_expires_at ?? null,
+        planExpiresAt: existingProfile?.plan_expires_at ?? null,
         suspended: Boolean(existingProfile?.suspended),
         lastLogin: new Date().toISOString()
     };
@@ -395,6 +397,10 @@ async function purchasePackage(planName, price, carrier = '') {
 
                 activeUser.balance = newBal;
                 activeUser.plan = newPlan;
+                if (data.plan_expires_at) {
+                    activeUser.plan_expires_at = data.plan_expires_at;
+                    activeUser.planExpiresAt = data.plan_expires_at;
+                }
                 activeUser.carrierPromo = carrier || activeUser.carrierPromo || '';
                 saveUserSession(activeUser);
                 addHistoryItem('ซื้อแพ็กเกจ ' + planName + (carrier ? ' [' + carrier + ']' : ''), -cost, activeUser.email);

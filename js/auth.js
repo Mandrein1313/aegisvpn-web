@@ -201,6 +201,8 @@ async function syncEmailUserWithSupabase(supaUser, customName = '', remember = t
         balance: latestBalance,
         signup_ip: signupIp,
         plan: plan,
+        plan_expires_at: profile?.plan_expires_at || null,
+        planExpiresAt: profile?.plan_expires_at || null,
         suspended: Boolean(profile?.suspended),
         lastLogin: new Date().toISOString()
     };
