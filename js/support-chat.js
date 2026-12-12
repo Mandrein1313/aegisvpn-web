@@ -53,9 +53,14 @@
 #svpnSupportHead p{margin:2px 0 0;color:#94a3b8;font-size:11px}
 #svpnSupportClose{border:0;background:transparent;color:#94a3b8;cursor:pointer;font-size:18px;line-height:1}
 #svpnSupportBody{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px;background:#070b14}
+.svpn-msg-row{display:flex;width:100%}
+.svpn-msg-row.customer{justify-content:flex-end}
+.svpn-msg-row.admin,.svpn-msg-row.system{justify-content:flex-start}
 .svpn-msg{max-width:85%;padding:8px 12px;border-radius:14px;font-size:13px;line-height:1.45;word-break:break-word}
-.svpn-msg.customer{align-self:flex-end;background:#2563eb;color:#fff;border-bottom-right-radius:4px}
-.svpn-msg.admin,.svpn-msg.system{align-self:flex-start;background:#1e293b;color:#e2e8f0;border-bottom-left-radius:4px}
+.svpn-msg.customer{background:#2563eb;color:#fff;border-bottom-right-radius:4px}
+.svpn-msg.admin{background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-bottom-left-radius:4px}
+.svpn-msg.system{background:#0f172a;color:#93c5fd;border:1px dashed #334155;border-bottom-left-radius:4px;font-size:12px}
+.svpn-msg .who{display:block;font-size:10px;font-weight:700;margin-bottom:2px;opacity:.85}
 .svpn-msg .meta{display:block;margin-top:4px;font-size:10px;opacity:.7}
 .svpn-msg img{display:block;max-width:100%;border-radius:10px;margin-top:6px}
 #svpnSupportForm{display:flex;gap:8px;padding:10px;border-top:1px solid #1e293b;background:#0d1424}
@@ -115,10 +120,11 @@
         }
         body.innerHTML = state.messages.map((m) => {
             const role = m.sender_role || 'system';
+            const who = role === 'customer' ? 'คุณ' : (role === 'admin' ? 'แอดมิน' : 'ระบบ');
             const img = m.image_url
                 ? `<img src="${esc(m.image_url)}" alt="แนบมา" loading="lazy" />`
                 : '';
-            return `<div class="svpn-msg ${esc(role)}">${esc(m.body)}${img}<span class="meta">${fmtTime(m.created_at)}</span></div>`;
+            return `<div class="svpn-msg-row ${esc(role)}"><div class="svpn-msg ${esc(role)}"><span class="who">${who}</span>${esc(m.body)}${img}<span class="meta">${fmtTime(m.created_at)}</span></div></div>`;
         }).join('');
         body.scrollTop = body.scrollHeight;
     }
