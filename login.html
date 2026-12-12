@@ -48,8 +48,8 @@
         <!-- FORM 1: เข้าสู่ระบบ -->
         <form id="loginForm" onsubmit="handleLoginSubmit(event)" class="hidden space-y-4">
             <div>
-                <label for="loginEmail" class="block text-xs font-medium text-slate-300 mb-1.5">อีเมล</label>
-                <input id="loginEmail" type="email" required autocomplete="email" placeholder="name@gmail.com"
+                <label for="loginEmail" class="block text-xs font-medium text-slate-300 mb-1.5">ชื่อผู้ใช้ หรือ อีเมล</label>
+                <input id="loginEmail" type="text" required autocomplete="username" placeholder="เช่น myvpn01"
                     class="w-full px-4 py-3.5 rounded-2xl bg-[#111b33] border border-slate-700/80 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition">
             </div>
 
@@ -83,14 +83,14 @@
         <!-- FORM 2: สมัครสมาชิก (ตั้งชื่อเอง + อีเมล + รหัสผ่าน) -->
         <form id="signupForm" onsubmit="handleSignupSubmit(event)" class="space-y-4">
             <div>
-                <label for="signupName" class="block text-xs font-medium text-slate-300 mb-1.5">ชื่อผู้ใช้ (ตั้งชื่อเองได้เลย)</label>
+                <label for="signupName" class="block text-xs font-medium text-slate-300 mb-1.5">ชื่อที่แสดง (ตั้งได้เอง)</label>
                 <input id="signupName" type="text" required maxlength="40" placeholder="เช่น ต่อ หรือ ชื่อเล่นของคุณ"
                     class="w-full px-4 py-3.5 rounded-2xl bg-[#111b33] border border-slate-700/80 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition">
             </div>
 
             <div>
-                <label for="signupEmail" class="block text-xs font-medium text-slate-300 mb-1.5">อีเมล</label>
-                <input id="signupEmail" type="email" required autocomplete="email" placeholder="name@gmail.com"
+                <label for="signupEmail" class="block text-xs font-medium text-slate-300 mb-1.5">ชื่อผู้ใช้สำหรับเข้าสู่ระบบ</label>
+                <input id="signupEmail" type="text" required autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" placeholder="เช่น myvpn01"
                     class="w-full px-4 py-3.5 rounded-2xl bg-[#111b33] border border-slate-700/80 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition">
             </div>
 
@@ -167,7 +167,11 @@
             const confirmPassword = document.getElementById('signupConfirmPassword').value;
 
             if (!name) {
-                return showAlert('กรุณาตั้งชื่อผู้ใช้ของคุณ');
+                return showAlert('กรุณาตั้งชื่อที่แสดง');
+            }
+            const username = (document.getElementById('signupEmail')?.value || '').trim();
+            if (!/^[A-Za-z0-9_]{3,24}$/.test(username)) {
+                return showAlert('ชื่อผู้ใช้สำหรับเข้าสู่ระบบต้องเป็น a-z, 0-9, _ ความยาว 3-24 ตัว (ไม่มีเว้นวรรค/@)');
             }
             if (password.length < 6) {
                 return showAlert('รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร');
@@ -175,30 +179,33 @@
             if (password !== confirmPassword) {
                 return showAlert('รหัสผ่านและยืนยันรหัสผ่านไม่ตรงกัน');
             }
-
-            if (typeof registerAccountWithEmail === 'function') {
-                await registerAccountWithEmail(name, email, password);
+            if (typeof registerAccountWithUsername === 'function') {
+                await registerAccountWithUsername(name, username, password);
+            } else if (typeof registerAccountWithEmail === 'function') {
+                await registerAccountWithEmail(name, username, password);
             }
         }
 
         async function handleLoginSubmit(event) {
             event.preventDefault();
-            const email = document.getElementById('loginEmail').value.trim().toLowerCase();
+            const identifier = document.getElementById('loginEmail').value.trim();
             const password = document.getElementById('loginPassword').value;
-            const remember = document.getElementById('rememberMe').checked;
+            const remember = document.getElementById('rememberMe')?.checked !== false;
 
-            if (typeof loginAccountWithEmail === 'function') {
-                await loginAccountWithEmail(email, password, remember);
+            if (typeof loginAccountWithUsername === 'function') {
+                await loginAccountWithUsername(identifier, password, remember);
+            } else if (typeof loginAccountWithEmail === 'function') {
+                await loginAccountWithEmail(identifier, password, remember);
             }
         }
 
         async function handleForgotPassword() {
-            const email = document.getElementById('loginEmail').value.trim().toLowerCase();
-            if (!email) {
-                return showAlert('กรุณากรอกอีเมลในช่องด้านบนก่อนกด ลืมรหัสผ่าน?');
+            const identifier = document.getElementById('loginEmail').value.trim();
+            if (!identifier.includes('@') || identifier.endsWith('@u.securevpn.local')) {
+                return showAlert('บัญชีที่สมัครด้วยชื่อผู้ใช้ ไม่รองรับรีเซ็ตรหัสผ่านทางอีเมล — ติดต่อแอดมินเพื่อรีเซ็ต');
             }
             if (typeof sendResetPasswordEmail === 'function') {
-                await sendResetPasswordEmail(email);
+                await sendResetPasswordEmail(identifier);
             }
         }
     </script>

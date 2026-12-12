@@ -232,6 +232,38 @@ async function syncEmailUserWithSupabase(supaUser, customName = '', remember = t
 // ==========================================
 // 5. สมัครสมาชิก / เข้าสู่ระบบ / ลืมรหัสผ่าน
 // ==========================================
+
+// ==========================================
+// Username auth (ไม่บังคับใช้อีเมลจริง)
+// ใช้รูปแบบภายใน: <username>@u.securevpn.local
+// ==========================================
+const USERNAME_EMAIL_DOMAIN = 'u.securevpn.local';
+
+function normalizeUsername(raw) {
+    return String(raw || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+}
+
+function isValidUsername(username) {
+    return /^[a-z0-9_]{3,24}$/.test(username);
+}
+
+function usernameToAuthEmail(username) {
+    return normalizeUsername(username) + '@' + USERNAME_EMAIL_DOMAIN;
+}
+
+function isSyntheticAuthEmail(email) {
+    return String(email || '').toLowerCase().endsWith('@' + USERNAME_EMAIL_DOMAIN);
+}
+
+function resolveAuthEmailFromIdentifier(identifier) {
+    const value = String(identifier || '').trim().toLowerCase();
+    if (!value) return '';
+    if (value.includes('@')) return value;
+    const username = normalizeUsername(value);
+    if (!isValidUsername(username)) return '';
+    return usernameToAuthEmail(username);
+}
+
 async function registerAccountWithEmail(displayName, email, password) {
     hideAlert();
     const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
@@ -328,6 +360,163 @@ async function loginAccountWithEmail(email, password, remember = true) {
         return 'LOGGED_IN';
     } catch (err) {
         showAlert('เกิดข้อผิดพลาดระหว่างเข้าสู่ระบบ: ' + (err?.message || 'โปรดลองใหม่อีกครั้ง'));
+        return 'ERROR';
+    }
+}
+
+
+async function registerAccountWithUsername(displayName, username, password) {
+    hideAlert();
+    const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
+    if (!sb) {
+        showAlert('ไม่พบการเชื่อมต่อ Supabase กรุณาตรวจสอบ Project URL และ Anon Key ใน js/auth.js');
+        return 'ERROR';
+    }
+
+    try {
+        const cleanName = (displayName || '').trim() || username.trim();
+        const cleanUser = normalizeUsername(username);
+        if (!isValidUsername(cleanUser)) {
+            showAlert('ชื่อผู้ใช้ต้องเป็น a-z, 0-9, _ ความยาว 3-24 ตัว และไม่มีเว้นวรรค');
+            return 'ERROR';
+        }
+        if (!password || password.length < 6) {
+            showAlert('รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร');
+            return 'ERROR';
+        }
+
+        const authEmail = usernameToAuthEmail(cleanUser);
+        showAlert('กำลังสร้างบัญชี...', false);
+
+        const { data, error } = await sb.auth.signUp({
+            email: authEmail,
+            password,
+            options: {
+                emailRedirectTo: getRedirectUrl(),
+                data: {
+                    full_name: cleanName,
+                    name: cleanName,
+                    username: cleanUser
+                }
+            }
+        });
+
+        if (error) {
+            const msg = String(error.message || '');
+            if (/already|exists|registered/i.test(msg)) {
+                showAlert('ชื่อผู้ใช้นี้ถูกใช้แล้ว กรุณาเลือกชื่ออื่น');
+            } else if (/rate limit/i.test(msg)) {
+                showAlert('สมัครบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่');
+            } else {
+                showAlert('สมัครสมาชิกไม่สำเร็จ: ' + msg);
+            }
+            return 'ERROR';
+        }
+
+        let activeUser = data?.session?.user || data?.user || null;
+        if (!data?.session?.user) {
+            const signInRes = await sb.auth.signInWithPassword({
+                email: authEmail,
+                password
+            });
+            if (!signInRes.error && signInRes.data?.user) {
+                activeUser = signInRes.data.user;
+            }
+        }
+
+        if (activeUser) {
+            // บันทึก username ลง profiles ถ้ามีคอลัมน์
+            try {
+                await sb.from('profiles').update({
+                    full_name: cleanName,
+                    username: cleanUser,
+                    updated_at: new Date().toISOString()
+                }).eq('id', activeUser.id);
+            } catch (_) {}
+
+            const synced = await syncEmailUserWithSupabase(activeUser, cleanName, true);
+            if (!synced) {
+                await sb.auth.signOut().catch(() => {});
+                showAlert('บัญชีนี้ถูกระงับการใช้งานชั่วคราว');
+                return 'ERROR';
+            }
+            showAlert('สมัครสมาชิกสำเร็จ กำลังเข้าสู่แดชบอร์ด...', false);
+            window.location.href = getRedirectUrl();
+            return 'LOGGED_IN';
+        }
+
+        // กรณี Confirm email เปิดอยู่ — บัญชี username ภายในมักไม่ต้องยืนยัน
+        showAlert('สร้างบัญชีแล้ว กรุณาสลับไปแท็บ "เข้าสู่ระบบ" แล้วเข้าด้วยชื่อผู้ใช้และรหัสผ่าน', false);
+        return 'DONE';
+    } catch (err) {
+        showAlert('เกิดข้อผิดพลาดระหว่างสมัครสมาชิก: ' + (err?.message || 'โปรดลองใหม่อีกครั้ง'));
+        return 'ERROR';
+    }
+}
+
+async function loginAccountWithUsername(identifier, password, remember = true) {
+    hideAlert();
+    const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
+    if (!sb) {
+        showAlert('ไม่พบการเชื่อมต่อ Supabase กรุณาตรวจสอบ Project URL และ Anon Key ใน js/auth.js');
+        return 'ERROR';
+    }
+
+    try {
+        const authEmail = resolveAuthEmailFromIdentifier(identifier);
+        if (!authEmail) {
+            showAlert('กรุณากรอกชื่อผู้ใช้ (3-24 ตัว a-z 0-9 _) หรืออีเมล');
+            return 'ERROR';
+        }
+        if (!password) {
+            showAlert('กรุณากรอกรหัสผ่าน');
+            return 'ERROR';
+        }
+
+        showAlert('กำลังเข้าสู่ระบบ...', false);
+        const { data, error } = await sb.auth.signInWithPassword({
+            email: authEmail,
+            password
+        });
+
+        if (error) {
+            const msg = String(error.message || '');
+            if (/invalid login credentials/i.test(msg)) {
+                showAlert('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+            } else if (/email not confirmed/i.test(msg)) {
+                showAlert('บัญชียังไม่ได้ยืนยันอีเมล (ถ้าสมัครด้วยอีเมลจริง) หรือปิด Confirm email ใน Supabase ตอนทดสอบ');
+            } else if (/rate limit/i.test(msg)) {
+                showAlert('พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอสักครู่');
+            } else {
+                showAlert('เข้าสู่ระบบไม่สำเร็จ: ' + msg);
+            }
+            return 'ERROR';
+        }
+
+        const activeUser = data?.user;
+        if (!activeUser) {
+            showAlert('เข้าสู่ระบบไม่สำเร็จ');
+            return 'ERROR';
+        }
+
+        const synced = await syncEmailUserWithSupabase(activeUser, null, false);
+        if (!synced) {
+            await sb.auth.signOut().catch(() => {});
+            showAlert('บัญชีนี้ถูกระงับการใช้งานชั่วคราว');
+            return 'ERROR';
+        }
+
+        try {
+            if (remember === false) {
+                // session only — supabase client handles persist; best-effort
+            }
+        } catch (_) {}
+
+        showAlert('เข้าสู่ระบบสำเร็จ กำลังไปแดชบอร์ด...', false);
+        window.location.href = getRedirectUrl();
+        return 'LOGGED_IN';
+    } catch (err) {
+        showAlert('เกิดข้อผิดพลาด: ' + (err?.message || 'โปรดลองใหม่'));
         return 'ERROR';
     }
 }

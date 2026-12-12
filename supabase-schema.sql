@@ -21,7 +21,13 @@ create table if not exists public.profiles (
 -- เพิ่มคอลัมน์หากตารางมีอยู่แล้วแต่ยังไม่มี
 alter table public.profiles
   add column if not exists signup_ip text,
-  add column if not exists device_id text;
+  add column if not exists device_id text,
+  add column if not exists username text;
+
+create unique index if not exists profiles_username_uidx
+  on public.profiles (lower(username))
+  where username is not null and length(trim(username)) > 0;
+
 
 -- ---------- connection_logs ----------
 create table if not exists public.connection_logs (
@@ -66,11 +72,12 @@ language plpgsql
 security definer set search_path = public
 as $$
 begin
-  insert into public.profiles (id, email, full_name, role, balance, plan, suspended)
+  insert into public.profiles (id, email, full_name, username, role, balance, plan, suspended)
   values (
     new.id,
     lower(new.email),
-    coalesce(new.raw_user_meta_data->>'full_name', split_part(new.email, '@', 1)),
+    coalesce(new.raw_user_meta_data->>'full_name', new.raw_user_meta_data->>'username', split_part(new.email, '@', 1)),
+    nullif(lower(trim(coalesce(new.raw_user_meta_data->>'username', ''))), ''),
     'customer',
     0.00,
     null,
@@ -569,7 +576,7 @@ grant execute on function public.review_topup_request(bigint, boolean) to authen
 
 -- Wallet protection: browser clients may edit profile metadata, never balance/role/plan.
 revoke update on public.profiles from anon, authenticated;
-grant update (full_name, signup_ip, device_id, updated_at) on public.profiles to authenticated;
+grant update (full_name, username, signup_ip, device_id, updated_at) on public.profiles to authenticated;
 grant insert (id, email, full_name, updated_at) on public.profiles to authenticated;
 
 -- Signup bonus is granted only by this transactional server-side function.
