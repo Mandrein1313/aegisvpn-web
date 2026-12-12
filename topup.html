@@ -185,6 +185,20 @@
         let currentRef = 'TM-' + Math.floor(100000 + Math.random() * 900000);
         let remainingSec = 600;
 
+        // The page can still have a stale localStorage user after Supabase signs out.
+        // Top-ups must require a real Supabase Auth session because the RPC uses auth.uid().
+        (async function ensureTopupAuthSession() {
+            const sb = getSupabaseClient();
+            if (!sb) return;
+            const { data: sessionData } = await sb.auth.getSession();
+            if (!sessionData?.session?.user) {
+                localStorage.removeItem('svpn_current_user');
+                sessionStorage.removeItem('svpn_current_user');
+                alert('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่ก่อนเติมเงิน');
+                window.location.href = 'login.html';
+            }
+        })();
+
         if (user) {
             const balStr = '฿' + Number(user.balance || 0).toFixed(2);
             document.getElementById('topupCurrentCredit').textContent = balStr;
