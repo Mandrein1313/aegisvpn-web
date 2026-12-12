@@ -50,6 +50,7 @@
         <div class="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
             <button onclick="switchAdminPanel('users')" id="btnPanelUsers" class="px-4 py-2 rounded-xl text-sm font-semibold bg-amber-500 text-slate-950">จัดการสมาชิก & เติมเครดิต</button>
             <button onclick="switchAdminPanel('topups')" id="btnPanelTopups" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 hover:text-white">คำขอเติมเงินลูกค้า</button>
+            <button onclick="switchAdminPanel('support')" id="btnPanelSupport" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 hover:text-white">แชตลูกค้า <span id="adminSupportBadge" class="hidden ml-1 px-1.5 py-0.5 rounded-full bg-rose-500 text-[10px] text-white">0</span></button>
             <button onclick="switchAdminPanel('promos')" id="btnPanelPromos" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 hover:text-white">สร้างโค้ดเครดิต / โปรโมชั่น</button>
             <button onclick="switchAdminPanel('logs')" id="btnPanelLogs" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 hover:text-white">Connection Logs (พ.ร.บ.คอมฯ)</button>
             <button onclick="switchAdminPanel('settings')" id="btnPanelSettings" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 hover:text-white">ตั้งค่ารหัสผ่าน Admin</button>
@@ -99,6 +100,45 @@
                     </thead>
                     <tbody id="adminUsersTableBody" class="divide-y divide-slate-800/60"></tbody>
                 </table>
+            </div>
+        </section>
+
+        <!-- Panel: Live Support -->
+        <section id="panelSupport" class="hidden bg-[#0d1424] border border-slate-800 rounded-2xl p-4 sm:p-6 space-y-4">
+            <div class="flex items-center justify-between gap-3 flex-wrap">
+                <div>
+                    <h2 class="text-lg font-bold text-white">แชตลูกค้า (Live Support)</h2>
+                    <p class="text-xs text-slate-400">ตอบแบบเรียลไทม์ • ลูกค้าเห็นเฉพาะห้องของตัวเอง</p>
+                </div>
+                <button type="button" onclick="loadSupportThreads()" class="px-3 py-2 rounded-lg bg-slate-800 text-xs text-white">รีเฟรช</button>
+            </div>
+            <div class="grid lg:grid-cols-5 gap-4 min-h-[420px]">
+                <div class="lg:col-span-2 border border-slate-800 rounded-2xl overflow-hidden bg-[#070b14]">
+                    <div class="px-3 py-2 text-xs text-slate-400 border-b border-slate-800">ห้องสนทนา</div>
+                    <div id="adminSupportThreadList" class="max-h-[480px] overflow-y-auto divide-y divide-slate-800/80">
+                        <p class="p-3 text-sm text-slate-500">กำลังโหลด...</p>
+                    </div>
+                </div>
+                <div class="lg:col-span-3 border border-slate-800 rounded-2xl bg-[#070b14] flex flex-col min-h-[420px]">
+                    <div id="adminSupportChatHead" class="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+                        <div>
+                            <p id="adminSupportChatTitle" class="text-sm font-semibold text-white">เลือกห้องสนทนา</p>
+                            <p id="adminSupportChatSub" class="text-[11px] text-slate-500">—</p>
+                        </div>
+                        <div class="flex gap-2">
+                            <button type="button" onclick="setSupportStatus('pending')" class="px-2 py-1 rounded-lg bg-amber-500/15 text-amber-300 text-[11px] border border-amber-500/30">รอดำเนินการ</button>
+                            <button type="button" onclick="setSupportStatus('closed')" class="px-2 py-1 rounded-lg bg-slate-700 text-slate-200 text-[11px]">ปิดเคส</button>
+                            <button type="button" onclick="setSupportStatus('open')" class="px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 text-[11px] border border-emerald-500/30">เปิด</button>
+                        </div>
+                    </div>
+                    <div id="adminSupportMessages" class="flex-1 overflow-y-auto p-3 space-y-2 min-h-[280px]">
+                        <p class="text-sm text-slate-500 text-center mt-8">ยังไม่ได้เลือกห้อง</p>
+                    </div>
+                    <form id="adminSupportForm" onsubmit="sendAdminSupportMessage(event)" class="p-3 border-t border-slate-800 flex gap-2">
+                        <input id="adminSupportInput" type="text" maxlength="2000" placeholder="พิมพ์ตอบลูกค้า..." class="flex-1 px-3 py-2 rounded-xl bg-[#0d1424] border border-slate-700 text-sm text-white outline-none focus:border-sky-500" />
+                        <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold">ส่ง</button>
+                    </form>
+                </div>
             </div>
         </section>
 

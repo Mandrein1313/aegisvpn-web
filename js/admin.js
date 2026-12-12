@@ -95,7 +95,7 @@ async function logoutAdmin() {
 }
 
 function switchAdminPanel(panel) {
-    const panels = ['users', 'topups', 'promos', 'logs', 'settings'];
+    const panels = ['users', 'topups', 'support', 'promos', 'logs', 'settings'];
     panels.forEach(p => {
         const section = document.getElementById('panel' + p.charAt(0).toUpperCase() + p.slice(1));
         const btn = document.getElementById('btnPanel' + p.charAt(0).toUpperCase() + p.slice(1));
@@ -108,6 +108,8 @@ function switchAdminPanel(panel) {
             btn.className = 'px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 hover:text-white';
         }
     });
+
+    if (panel === 'support' && typeof loadSupportThreads === 'function') loadSupportThreads();
 }
 
 async function adminCreateCustomer(e) {
@@ -779,3 +781,166 @@ async function sendAdminPasswordEmail() {
     if (window.playUiSound) playUiSound('success');
     showAdminAlert('ส่งลิงก์รีเซ็ตรหัสผ่านไปยังอีเมล ' + targetEmail + ' เรียบร้อยแล้ว (ตรวจสอบกล่องจดหมายหรือจดหมายขยะ)', false);
 }
+
+
+// ===== Live Support (Admin) =====
+let adminSupportActiveThreadId = null;
+let adminSupportChannel = null;
+let adminSupportThreadsChannel = null;
+
+function escapeSupportHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+async function loadSupportThreads() {
+    const box = document.getElementById('adminSupportThreadList');
+    const sb = getSupabaseClient();
+    if (!box || !sb) return;
+    box.innerHTML = '<p class="p-3 text-sm text-slate-500">กำลังโหลด...</p>';
+    try {
+        const { data, error } = await sb.from('support_threads')
+            .select('id,user_id,status,last_message_at,last_message_preview,admin_unread,customer:profiles!support_threads_user_id_fkey(email,full_name)')
+            .order('last_message_at', { ascending: false })
+            .limit(50);
+        if (error) throw error;
+        const list = data || [];
+        const totalUnread = list.reduce((n, r) => n + Number(r.admin_unread || 0), 0);
+        const badge = document.getElementById('adminSupportBadge');
+        if (badge) {
+            if (totalUnread > 0) {
+                badge.textContent = String(totalUnread);
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+        }
+        if (!list.length) {
+            box.innerHTML = '<p class="p-3 text-sm text-slate-500">ยังไม่มีห้องแชต</p>';
+            return;
+        }
+        box.innerHTML = list.map(r => {
+            const name = r.customer?.full_name || r.customer?.email || r.user_id;
+            const active = Number(r.id) === Number(adminSupportActiveThreadId);
+            const unread = Number(r.admin_unread || 0);
+            return `<button type="button" onclick="openAdminSupportThread(${r.id})" class="w-full text-left px-3 py-3 hover:bg-slate-800/60 transition ${active ? 'bg-slate-800/80' : ''}">
+                <div class="flex items-center justify-between gap-2">
+                    <p class="text-sm font-semibold text-white truncate">${escapeSupportHtml(name)}</p>
+                    ${unread ? `<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-500 text-white">${unread}</span>` : ''}
+                </div>
+                <p class="text-[11px] text-slate-400 truncate mt-0.5">${escapeSupportHtml(r.last_message_preview || '')}</p>
+                <p class="text-[10px] text-slate-500 mt-1">${r.status} · ${new Date(r.last_message_at).toLocaleString('th-TH')}</p>
+            </button>`;
+        }).join('');
+        subscribeSupportThreadList();
+    } catch (err) {
+        box.innerHTML = `<p class="p-3 text-sm text-rose-400">โหลดไม่สำเร็จ: ${escapeSupportHtml(err?.message || err)}</p>`;
+    }
+}
+
+function subscribeSupportThreadList() {
+    const sb = getSupabaseClient();
+    if (!sb) return;
+    if (adminSupportThreadsChannel) return;
+    adminSupportThreadsChannel = sb.channel('admin-support-threads')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'support_threads' }, () => {
+            loadSupportThreads();
+        })
+        .subscribe();
+}
+
+async function openAdminSupportThread(threadId) {
+    adminSupportActiveThreadId = threadId;
+    const sb = getSupabaseClient();
+    if (!sb) return;
+    await loadSupportThreads();
+    const { data: thread } = await sb.from('support_threads')
+        .select('id,status,user_id,customer:profiles!support_threads_user_id_fkey(email,full_name)')
+        .eq('id', threadId)
+        .maybeSingle();
+    const title = document.getElementById('adminSupportChatTitle');
+    const sub = document.getElementById('adminSupportChatSub');
+    if (title) title.textContent = thread?.customer?.full_name || thread?.customer?.email || ('ห้อง #' + threadId);
+    if (sub) sub.textContent = (thread?.customer?.email || '') + ' · สถานะ: ' + (thread?.status || '-');
+
+    await loadAdminSupportMessages(threadId);
+    await sb.rpc('mark_support_read', { p_thread_id: threadId, p_as_admin: true });
+    await loadSupportThreads();
+
+    if (adminSupportChannel) {
+        try { sb.removeChannel(adminSupportChannel); } catch (_) {}
+        adminSupportChannel = null;
+    }
+    adminSupportChannel = sb.channel('admin-support-msg-' + threadId)
+        .on('postgres_changes', {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'support_messages',
+            filter: 'thread_id=eq.' + threadId
+        }, () => loadAdminSupportMessages(threadId))
+        .subscribe();
+}
+
+async function loadAdminSupportMessages(threadId) {
+    const box = document.getElementById('adminSupportMessages');
+    const sb = getSupabaseClient();
+    if (!box || !sb) return;
+    const { data, error } = await sb.from('support_messages')
+        .select('id,sender_role,body,image_url,created_at')
+        .eq('thread_id', threadId)
+        .order('created_at', { ascending: true })
+        .limit(200);
+    if (error) {
+        box.innerHTML = `<p class="text-sm text-rose-400">${escapeSupportHtml(error.message)}</p>`;
+        return;
+    }
+    const rows = data || [];
+    box.innerHTML = rows.length ? rows.map(m => {
+        const mine = m.sender_role === 'admin';
+        const img = m.image_url ? `<img src="${escapeSupportHtml(m.image_url)}" class="mt-2 max-w-full rounded-lg" />` : '';
+        return `<div class="flex ${mine ? 'justify-end' : 'justify-start'}">
+            <div class="max-w-[85%] rounded-2xl px-3 py-2 text-sm ${mine ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-100'}">
+                <p class="text-[10px] opacity-70 mb-0.5">${m.sender_role}</p>
+                <div>${escapeSupportHtml(m.body)}</div>
+                ${img}
+                <p class="text-[10px] opacity-60 mt-1">${new Date(m.created_at).toLocaleString('th-TH')}</p>
+            </div>
+        </div>`;
+    }).join('') : '<p class="text-sm text-slate-500 text-center mt-8">ยังไม่มีข้อความ</p>';
+    box.scrollTop = box.scrollHeight;
+}
+
+async function sendAdminSupportMessage(event) {
+    event.preventDefault();
+    if (!adminSupportActiveThreadId) return alert('เลือกห้องก่อน');
+    const input = document.getElementById('adminSupportInput');
+    const body = (input?.value || '').trim();
+    if (!body) return;
+    const sb = getSupabaseClient();
+    const { data, error } = await sb.rpc('send_support_message', {
+        p_thread_id: adminSupportActiveThreadId,
+        p_body: body,
+        p_image_url: null
+    });
+    if (error || !data?.ok) {
+        alert('ส่งไม่สำเร็จ: ' + (error?.message || data?.message || ''));
+        return;
+    }
+    input.value = '';
+    await loadAdminSupportMessages(adminSupportActiveThreadId);
+    await loadSupportThreads();
+}
+
+async function setSupportStatus(status) {
+    if (!adminSupportActiveThreadId) return alert('เลือกห้องก่อน');
+    const sb = getSupabaseClient();
+    const { data, error } = await sb.rpc('set_support_thread_status', {
+        p_thread_id: adminSupportActiveThreadId,
+        p_status: status
+    });
+    if (error || !data?.ok) {
+        alert('อัปเดตสถานะไม่สำเร็จ: ' + (error?.message || data?.message || ''));
+        return;
+    }
+    await openAdminSupportThread(adminSupportActiveThreadId);
+}
+
