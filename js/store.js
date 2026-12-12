@@ -26,6 +26,14 @@ function getSupabaseClient() {
     return window._svpnSupabaseClient;
 }
 
+// Hash used only by the legacy localStorage fallback; Supabase users update
+// their password through Supabase Auth instead of storing credentials locally.
+async function hashPassword(password) {
+    const bytes = new TextEncoder().encode(String(password));
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 async function fetchSupabaseProfile(userId, email = '') {
     const sb = getSupabaseClient();
     if (!sb || !userId) return null;

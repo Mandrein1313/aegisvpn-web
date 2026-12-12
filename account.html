@@ -4,6 +4,7 @@
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ตั้งค่าบัญชี — SecureVPN</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 </head>
 <body class="bg-[#070b14] text-slate-200 font-['Prompt'] min-h-screen p-4 sm:p-6">
@@ -61,9 +62,18 @@
             const p2 = document.getElementById('custConfirmPass').value;
             if (p1.length < 6) return alert('รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร');
             if (p1 !== p2) return alert('รหัสผ่านไม่ตรงกัน');
-            const db = getUsersDB();
-            const idx = db.findIndex(item => item.email === u.email);
-            if (idx !== -1) {
+            const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
+            if (sb) {
+                const { data: authData, error: authError } = await sb.auth.getUser();
+                if (authError || !authData?.user) {
+                    return alert('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่ก่อนเปลี่ยนรหัสผ่าน');
+                }
+                const { error } = await sb.auth.updateUser({ password: p1 });
+                if (error) return alert('เปลี่ยนรหัสผ่านไม่สำเร็จ: ' + error.message);
+            } else {
+                const db = getUsersDB();
+                const idx = db.findIndex(item => item.email === u.email);
+                if (idx === -1) return alert('ไม่พบข้อมูลบัญชีสำหรับเปลี่ยนรหัสผ่าน');
                 db[idx].passwordHash = await hashPassword(p1);
                 delete db[idx].password;
                 saveUsersDB(db);
