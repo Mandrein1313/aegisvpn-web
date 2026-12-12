@@ -313,11 +313,17 @@
                         <p class="font-semibold ${isAdmin ? 'text-slate-300' : 'text-blue-100'} mb-1">${m.sender_role === 'system' ? 'ระบบ' : (isAdmin ? 'แอดมิน' : 'คุณ')}</p>
                         ${textHtml}
                         ${imgHtml}
-                        <p class="text-[10px] opacity-70 mt-1">${formatTime(m.created_at)}</p>
+                        <div class="flex items-center justify-between gap-3 mt-1">
+                            <p class="text-[10px] opacity-70">${formatTime(m.created_at)}</p>
+                            ${m.sender_role === 'customer' ? `<button type="button" data-delete-message="${Number(m.id)}" class="text-[10px] text-rose-300 hover:text-rose-200 underline">ลบข้อความ</button>` : ''}
+                        </div>
                     </div>
                 </div>`;
         }).join('');
         container.innerHTML = listHtml || '<p class="text-xs text-slate-500 text-center mt-8">เริ่มต้นสนทนากับทีมงานได้เลยครับ</p>';
+        container.querySelectorAll('[data-delete-message]').forEach(button => {
+            button.addEventListener('click', () => deleteOwnMessage(button.dataset.deleteMessage));
+        });
         scrollToBottom();
     }
 
@@ -367,6 +373,23 @@
         } catch (err) {
             const box = document.getElementById('svpnSupportMessages');
             if (box) box.innerHTML = `<p class="text-xs text-rose-400 text-center">โหลดแชตไม่สำเร็จ: ${escapeHtml(err?.message || err)}</p>`;
+        }
+    }
+
+    async function deleteOwnMessage(messageId) {
+        if (!messageId || !supportThreadId) return;
+        if (!window.confirm('ต้องการลบข้อความนี้ใช่ไหม? การลบไม่สามารถกู้คืนได้')) return;
+        const sb = getSb();
+        if (!sb) return alert('ไม่สามารถเชื่อมต่อระบบแชตได้ กรุณาลองใหม่');
+        try {
+            const { data, error } = await sb.rpc('delete_own_support_message', {
+                p_message_id: Number(messageId)
+            });
+            if (error) throw error;
+            if (!data?.ok) throw new Error(data?.message || 'ลบข้อความไม่สำเร็จ');
+            await fetchMessages();
+        } catch (err) {
+            alert('ลบข้อความไม่สำเร็จ: ' + (err?.message || err));
         }
     }
 
