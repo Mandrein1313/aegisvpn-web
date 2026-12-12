@@ -699,3 +699,64 @@ revoke all on function public.claim_signup_bonus(text, text) from public, anon;
 grant execute on function public.redeem_promo_code(text, text) to authenticated;
 grant execute on function public.purchase_package(numeric, text, text) to authenticated;
 grant execute on function public.claim_signup_bonus(text, text) to authenticated;
+
+-- Clear expired plans automatically
+create or replace function public.sync_expired_plan()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $func$
+declare
+  v_uid uuid := auth.uid();
+  v_plan text;
+  v_exp timestamptz;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'message', 'not authenticated');
+  end if;
+
+  select plan, plan_expires_at into v_plan, v_exp
+  from public.profiles
+  where id = v_uid
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'message', 'profile not found');
+  end if;
+
+  if v_exp is not null and v_exp <= now() and v_plan is not null then
+    update public.profiles
+    set plan = null,
+        plan_expires_at = null,
+        updated_at = now()
+    where id = v_uid;
+
+    return jsonb_build_object(
+      'ok', true,
+      'cleared', true,
+      'plan', null,
+      'plan_expires_at', null
+    );
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'cleared', false,
+    'plan', v_plan,
+    'plan_expires_at', v_exp
+  );
+end;
+$func$;
+
+revoke all on function public.sync_expired_plan() from public, anon;
+grant execute on function public.sync_expired_plan() to authenticated;
+
+-- One-time cleanup for all already-expired rows
+update public.profiles
+set plan = null,
+    plan_expires_at = null,
+    updated_at = now()
+where plan_expires_at is not null
+  and plan_expires_at <= now();
+

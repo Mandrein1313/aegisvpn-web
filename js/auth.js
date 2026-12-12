@@ -167,6 +167,14 @@ async function syncEmailUserWithSupabase(supaUser, customName = '', remember = t
         } catch (_) {}
     }
 
+    // ล้างแพ็กหมดอายุในฐานข้อมูลก่อนซิงก์ session
+    if (sb) {
+        try { await sb.rpc('sync_expired_plan'); } catch (_) {}
+        try {
+            profile = await fetchSupabaseProfile(supaUser.id, email);
+        } catch (_) {}
+    }
+
     // ยอดจาก DB เป็นแหล่งความจริงหลักเสมอ
     let latestBalance = Number(profile?.balance ?? 0);
     let signupIp = profile?.signup_ip || '';

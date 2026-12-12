@@ -384,7 +384,30 @@
                         clearInterval(_planCountdownTimer);
                         _planCountdownTimer = null;
                     }
-                    applyVpnAccessLock();
+                    // ล้าง plan ใน DB เมื่อหมดเวลา
+                    (async () => {
+                        try {
+                            const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
+                            if (sb) await sb.rpc('sync_expired_plan');
+                        } catch (_) {}
+                        user.plan = null;
+                        user.plan_expires_at = null;
+                        user.planExpiresAt = null;
+                        if (typeof saveUserSession === 'function') saveUserSession(user);
+                        applyVpnAccessLock();
+                        const subBox = document.getElementById('activeSubBox');
+                        if (subBox) {
+                            document.getElementById('statDevices').textContent = '0 / 0 เครื่อง';
+                            subBox.innerHTML = `
+                                <div class="p-4 rounded-2xl bg-[#070b14] border border-dashed border-slate-700 text-center space-y-2.5">
+                                    <p class="text-sm text-slate-300 font-medium">แพ็กเกจหมดอายุแล้ว</p>
+                                    <p class="text-xs text-slate-400">เซิร์ฟเวอร์ถูกซ่อนแล้ว กรุณาซื้อแพ็กเกจใหม่เพื่อใช้งานต่อ</p>
+                                    <a href="packages.html" class="inline-block px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition">
+                                        เลือกซื้อแพ็กเกจเลย
+                                    </a>
+                                </div>`;
+                        }
+                    })();
                 } else {
                     label.className = left < 3600000
                         ? 'text-xs text-amber-300 font-semibold tabular-nums'
@@ -404,18 +427,37 @@
             try {
                 const sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
                 if (!sb || !user?.id) return;
+
+                // ถ้าหมดอายุ ให้ล้าง plan ในฐานข้อมูลก่อน แล้วค่อยดึงค่าล่าสุด
+                try {
+                    await sb.rpc('sync_expired_plan');
+                } catch (_) {}
+
                 const { data, error } = await sb.from('profiles')
                     .select('plan, plan_expires_at, balance')
                     .eq('id', user.id)
                     .maybeSingle();
                 if (error || !data) return;
-                if (data.plan) user.plan = data.plan;
-                if (data.plan_expires_at) {
-                    user.plan_expires_at = data.plan_expires_at;
-                    user.planExpiresAt = data.plan_expires_at;
-                }
+
+                user.plan = data.plan || null;
+                user.plan_expires_at = data.plan_expires_at || null;
+                user.planExpiresAt = data.plan_expires_at || null;
                 if (data.balance != null) user.balance = Number(data.balance);
                 if (typeof saveUserSession === 'function') saveUserSession(user);
+
+                // อัปเดต UI แพ็กเกจถ้าถูกเคลียร์แล้ว
+                const subBox = document.getElementById('activeSubBox');
+                if (subBox && !user.plan) {
+                    document.getElementById('statDevices').textContent = '0 / 0 เครื่อง';
+                    subBox.innerHTML = `
+                        <div class="p-4 rounded-2xl bg-[#070b14] border border-dashed border-slate-700 text-center space-y-2.5">
+                            <p class="text-sm text-slate-300 font-medium">แพ็กเกจหมดอายุแล้ว</p>
+                            <p class="text-xs text-slate-400">เซิร์ฟเวอร์ถูกซ่อนแล้ว กรุณาซื้อแพ็กเกจใหม่เพื่อใช้งานต่อ</p>
+                            <a href="packages.html" class="inline-block px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition">
+                                เลือกซื้อแพ็กเกจเลย
+                            </a>
+                        </div>`;
+                }
             } catch (_) {}
         }
 
