@@ -353,6 +353,11 @@ grant select on public.financial_transactions to authenticated;
 -- ==========================================================
 -- Secure top-up requests: submitting a slip/reference NEVER credits a wallet.
 -- Only an authenticated Supabase admin can approve a request.
+-- Fair rules:
+--   - one pending request per user at a time
+--   - request expires in 2 hours
+--   - admin must supply a note when rejecting
+--   - credit is added only inside review_topup_request (locked row)
 -- ==========================================================
 create table if not exists public.topup_requests (
   id bigserial primary key,
@@ -360,13 +365,38 @@ create table if not exists public.topup_requests (
   amount numeric(10,2) not null check (amount >= 10),
   method text not null check (method in ('truemoney', 'promptpay')),
   reference text not null,
-  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected', 'expired')),
+  admin_note text,
+  expires_at timestamptz not null default (now() + interval '2 hours'),
   reviewed_by uuid references public.profiles(id),
   reviewed_at timestamptz,
   created_at timestamptz not null default now()
 );
+
+-- Safe upgrades for existing deployments
+alter table public.topup_requests add column if not exists admin_note text;
+alter table public.topup_requests add column if not exists expires_at timestamptz;
+update public.topup_requests
+  set expires_at = coalesce(expires_at, created_at + interval '2 hours')
+  where expires_at is null;
+alter table public.topup_requests alter column expires_at set default (now() + interval '2 hours');
+alter table public.topup_requests alter column expires_at set not null;
+
+-- Allow expired status on older check constraints by recreating it when needed
+do $$
+begin
+  alter table public.topup_requests drop constraint if exists topup_requests_status_check;
+  alter table public.topup_requests
+    add constraint topup_requests_status_check
+    check (status in ('pending', 'approved', 'rejected', 'expired'));
+exception when others then
+  null;
+end $$;
+
 create index if not exists topup_requests_user_created_idx
   on public.topup_requests(user_id, created_at desc);
+create index if not exists topup_requests_status_created_idx
+  on public.topup_requests(status, created_at desc);
 
 alter table public.topup_requests enable row level security;
 grant select, insert on public.topup_requests to authenticated;
@@ -388,55 +418,152 @@ create or replace function public.submit_topup_request(
 ) returns jsonb
 language plpgsql security definer set search_path = public
 as $$
-declare v_uid uuid := auth.uid(); v_id bigint;
+declare
+  v_uid uuid := auth.uid();
+  v_id bigint;
+  v_pending_id bigint;
+  v_ref text := trim(coalesce(p_reference, ''));
 begin
   if v_uid is null then
     return jsonb_build_object('ok', false, 'message', 'กรุณาเข้าสู่ระบบใหม่');
   end if;
   if p_amount is null or p_amount < 10 or p_amount > 100000 or p_amount <> trunc(p_amount) then
-    return jsonb_build_object('ok', false, 'message', 'จำนวนเงินไม่ถูกต้อง');
+    return jsonb_build_object('ok', false, 'message', 'จำนวนเงินไม่ถูกต้อง (ขั้นต่ำ 10 บาท เป็นจำนวนเต็ม)');
   end if;
-  if p_method not in ('truemoney', 'promptpay') or length(trim(coalesce(p_reference, ''))) < 6 then
-    return jsonb_build_object('ok', false, 'message', 'ข้อมูลการชำระเงินไม่ครบถ้วน');
+  if p_method not in ('truemoney', 'promptpay') or length(v_ref) < 6 then
+    return jsonb_build_object('ok', false, 'message', 'กรุณากรอกเลขอ้างอิงการโอนอย่างน้อย 6 ตัวอักษร');
   end if;
-  insert into public.topup_requests(user_id, amount, method, reference)
-  values (v_uid, p_amount, p_method, trim(p_reference)) returning id into v_id;
-  return jsonb_build_object('ok', true, 'request_id', v_id, 'status', 'pending');
+
+  -- Auto-expire old pending requests for this user before accepting a new one
+  update public.topup_requests
+     set status = 'expired',
+         admin_note = coalesce(admin_note, 'หมดอายุอัตโนมัติหลัง 2 ชั่วโมง'),
+         reviewed_at = now()
+   where user_id = v_uid
+     and status = 'pending'
+     and expires_at < now();
+
+  select id into v_pending_id
+    from public.topup_requests
+   where user_id = v_uid
+     and status = 'pending'
+   order by created_at desc
+   limit 1;
+
+  if v_pending_id is not null then
+    return jsonb_build_object(
+      'ok', false,
+      'message', 'คุณยังมีคำขอเติมเงินรอตรวจสอบอยู่ (#' || v_pending_id || ') กรุณารอการอนุมัติหรือให้คำขอหมดอายุก่อนส่งใหม่'
+    );
+  end if;
+
+  insert into public.topup_requests(user_id, amount, method, reference, expires_at)
+  values (v_uid, p_amount, p_method, v_ref, now() + interval '2 hours')
+  returning id into v_id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'request_id', v_id,
+    'status', 'pending',
+    'expires_at', (now() + interval '2 hours')
+  );
 end;
 $$;
 
-create or replace function public.review_topup_request(p_request_id bigint, p_approve boolean)
-returns jsonb
+create or replace function public.review_topup_request(
+  p_request_id bigint,
+  p_approve boolean,
+  p_admin_note text default null
+) returns jsonb
 language plpgsql security definer set search_path = public
 as $$
-declare v_uid uuid := auth.uid(); v_req public.topup_requests%rowtype; v_balance numeric(10,2);
+declare
+  v_uid uuid := auth.uid();
+  v_req public.topup_requests%rowtype;
+  v_balance numeric(10,2);
+  v_note text := nullif(trim(coalesce(p_admin_note, '')), '');
 begin
   if v_uid is null or not public.is_admin() then
     return jsonb_build_object('ok', false, 'message', 'ไม่มีสิทธิ์ผู้ดูแลระบบ');
   end if;
+
   select * into v_req from public.topup_requests where id = p_request_id for update;
-  if not found then return jsonb_build_object('ok', false, 'message', 'ไม่พบคำขอ'); end if;
-  if v_req.status <> 'pending' then
-    return jsonb_build_object('ok', false, 'message', 'คำขอนี้ถูกตรวจสอบไปแล้ว');
+  if not found then
+    return jsonb_build_object('ok', false, 'message', 'ไม่พบคำขอ');
   end if;
+
+  if v_req.status = 'pending' and v_req.expires_at < now() then
+    update public.topup_requests
+       set status = 'expired',
+           admin_note = coalesce(admin_note, 'หมดอายุอัตโนมัติหลัง 2 ชั่วโมง'),
+           reviewed_at = now()
+     where id = p_request_id;
+    return jsonb_build_object('ok', false, 'message', 'คำขอนี้หมดอายุแล้ว ไม่สามารถอนุมัติได้');
+  end if;
+
+  if v_req.status <> 'pending' then
+    return jsonb_build_object('ok', false, 'message', 'คำขอนี้ถูกตรวจสอบไปแล้ว (สถานะ: ' || v_req.status || ')');
+  end if;
+
+  if not p_approve and v_note is null then
+    return jsonb_build_object('ok', false, 'message', 'กรุณาระบุเหตุผลเมื่อปฏิเสธคำขอ');
+  end if;
+
   if p_approve then
-    update public.profiles set balance = balance + v_req.amount, updated_at = now()
-      where id = v_req.user_id returning balance into v_balance;
-    if not found then return jsonb_build_object('ok', false, 'message', 'ไม่พบโปรไฟล์ลูกค้า'); end if;
+    update public.profiles
+       set balance = balance + v_req.amount,
+           updated_at = now()
+     where id = v_req.user_id
+     returning balance into v_balance;
+    if not found then
+      return jsonb_build_object('ok', false, 'message', 'ไม่พบโปรไฟล์ลูกค้า');
+    end if;
+
     insert into public.financial_transactions(user_id, amount, transaction_type, reference_id, note, created_by)
-      values (v_req.user_id, v_req.amount, 'topup_approved', v_req.id::text, 'อนุมัติคำขอเติมเงินจริง', v_uid);
-    update public.topup_requests set status = 'approved', reviewed_by = v_uid, reviewed_at = now()
-      where id = p_request_id;
+    values (
+      v_req.user_id,
+      v_req.amount,
+      'topup_approved',
+      v_req.id::text,
+      coalesce(v_note, 'อนุมัติคำขอเติมเงินหลังตรวจสอบยอดจริง'),
+      v_uid
+    );
+
+    update public.topup_requests
+       set status = 'approved',
+           admin_note = v_note,
+           reviewed_by = v_uid,
+           reviewed_at = now()
+     where id = p_request_id;
+
     return jsonb_build_object('ok', true, 'status', 'approved', 'new_balance', v_balance);
   else
-    update public.topup_requests set status = 'rejected', reviewed_by = v_uid, reviewed_at = now()
-      where id = p_request_id;
+    update public.topup_requests
+       set status = 'rejected',
+           admin_note = v_note,
+           reviewed_by = v_uid,
+           reviewed_at = now()
+     where id = p_request_id;
+
     return jsonb_build_object('ok', true, 'status', 'rejected');
   end if;
 end;
 $$;
 
+revoke all on function public.submit_topup_request(numeric, text, text) from public, anon;
+revoke all on function public.review_topup_request(bigint, boolean) from public, anon;
+revoke all on function public.review_topup_request(bigint, boolean, text) from public, anon;
 grant execute on function public.submit_topup_request(numeric, text, text) to authenticated;
+grant execute on function public.review_topup_request(bigint, boolean, text) to authenticated;
+-- Keep 2-arg overload for older frontend briefly
+create or replace function public.review_topup_request(p_request_id bigint, p_approve boolean)
+returns jsonb
+language plpgsql security definer set search_path = public
+as $$
+begin
+  return public.review_topup_request(p_request_id, p_approve, null);
+end;
+$$;
 grant execute on function public.review_topup_request(bigint, boolean) to authenticated;
 
 

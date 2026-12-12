@@ -145,7 +145,7 @@
         </section>
 
         <section class="bg-[#0b1221] border border-slate-800 rounded-2xl p-4 space-y-3">
-            <div class="flex items-center justify-between gap-2"><h2 class="font-bold text-white">ประวัติคำขอเติมเงิน</h2><button onclick="loadMyTopupRequests()" class="text-xs text-sky-300">รีเฟรช</button></div>
+            <div class="flex items-center justify-between gap-2"><h2 class="font-bold text-white">สถานะคำขอเติมเงิน (อนุมัติหลังตรวจยอดจริง · หมดอายุใน 2 ชม.)</h2><button onclick="loadMyTopupRequests()" class="text-xs text-sky-300">รีเฟรช</button></div>
             <div id="myTopupRequests" class="space-y-2 text-sm text-slate-400">กำลังโหลดรายการ...</div>
         </section>
     </main>
@@ -368,32 +368,55 @@
             const authUser = sessionData?.session?.user;
             if (!authUser) { box.textContent = 'กรุณาเข้าสู่ระบบใหม่เพื่อดูสถานะคำขอ'; return; }
             const { data, error } = await sb.from('topup_requests')
-                .select('id,amount,method,status,created_at')
+                .select('id,amount,method,status,created_at,expires_at,admin_note,reference')
                 .eq('user_id', authUser.id).order('created_at', { ascending: false }).limit(10);
             if (error) { box.textContent = 'โหลดสถานะไม่สำเร็จ: ' + error.message; return; }
             if (!data?.length) { box.textContent = 'ยังไม่มีประวัติคำขอเติมเงิน'; return; }
+            const statusMap = {
+                pending: 'รอตรวจสอบ',
+                approved: 'อนุมัติแล้ว',
+                rejected: 'ปฏิเสธ',
+                expired: 'หมดอายุ'
+            };
             box.innerHTML = data.map(row => {
-                const label = row.status === 'approved' ? 'อนุมัติแล้ว' : row.status === 'rejected' ? 'ปฏิเสธ' : 'รอตรวจสอบ';
-                const color = row.status === 'approved' ? 'text-emerald-300' : row.status === 'rejected' ? 'text-rose-300' : 'text-amber-300';
+                const label = statusMap[row.status] || row.status;
+                const color = row.status === 'approved' ? 'text-emerald-300'
+                    : row.status === 'rejected' ? 'text-rose-300'
+                    : row.status === 'expired' ? 'text-slate-400'
+                    : 'text-amber-300';
                 const date = new Date(row.created_at).toLocaleString('th-TH');
-                return `<div class="flex items-center justify-between gap-3 bg-[#070b14] border border-slate-800 rounded-xl p-3">
-                    <div><p class="font-semibold text-white">คำขอ #${Number(row.id)} · ฿${Number(row.amount).toFixed(2)}</p><p class="text-xs text-slate-500">${date} · ${row.method === 'promptpay' ? 'PromptPay' : 'TrueMoney'}</p></div>
-                    <span class="text-xs font-semibold ${color}">${label}</span></div>`;
+                const exp = row.expires_at ? new Date(row.expires_at).toLocaleString('th-TH') : '';
+                const note = row.admin_note
+                    ? `<p class="text-[11px] text-slate-400 mt-1">หมายเหตุจากแอดมิน: ${String(row.admin_note).replace(/</g,'&lt;')}</p>`
+                    : '';
+                const expLine = row.status === 'pending' && exp
+                    ? `<p class="text-[11px] text-slate-500">หมดอายุ: ${exp}</p>`
+                    : '';
+                return `<div class="flex items-start justify-between gap-3 bg-[#070b14] border border-slate-800 rounded-xl p-3">
+                    <div>
+                      <p class="font-semibold text-white">คำขอ #${Number(row.id)} · ฿${Number(row.amount).toFixed(2)}</p>
+                      <p class="text-xs text-slate-500">${date} · ${row.method === 'promptpay' ? 'PromptPay' : 'TrueMoney'}</p>
+                      ${expLine}
+                      ${note}
+                    </div>
+                    <span class="text-xs font-semibold ${color} whitespace-nowrap">${label}</span>
+                </div>`;
             }).join('');
         }
 
         async function submitTopup() {
-            if (paymentMethod === 'promocode') return redeemPromoCode();
-
             const amount = Number(document.getElementById('topupAmount').value);
             if (!Number.isFinite(amount) || amount < 10 || !Number.isInteger(amount)) {
                 return alert('กรุณาระบุจำนวนเงินขั้นต่ำ 10 บาท และเป็นจำนวนเต็ม');
             }
 
             const reference = (document.getElementById('slipRefInput').value || '').trim();
-            const voucher = (document.getElementById('tmVoucherUrl').value || '').trim();
-            const paymentRef = paymentMethod === 'truemoney' ? (voucher || reference) : reference;
-            if (!paymentRef) return alert('กรุณากรอกเลขอ้างอิงหรือข้อมูลการชำระเงินก่อนส่งคำขอ');
+            const voucher = (document.getElementById('tmVoucherUrl') ? document.getElementById('tmVoucherUrl').value : '') || '';
+            const voucherTrim = voucher.trim();
+            const paymentRef = paymentMethod === 'truemoney' ? (voucherTrim || reference) : reference;
+            if (!paymentRef || paymentRef.length < 6) {
+                return alert('กรุณากรอกเลขอ้างอิงการโอนอย่างน้อย 6 ตัวอักษร');
+            }
 
             const sb = getSupabaseClient();
             const { data: sessionData } = sb ? await sb.auth.getSession() : { data: null };
@@ -416,10 +439,16 @@
                 document.getElementById('receiptRequestId').textContent = '#' + data.request_id;
                 document.getElementById('receiptAmount').textContent = '฿' + amount.toFixed(2);
                 document.getElementById('receiptMethod').textContent = paymentMethod === 'promptpay' ? 'PromptPay' : 'TrueMoney';
+                const noteEl = document.getElementById('receiptNote');
+                if (noteEl) {
+                    noteEl.textContent = 'แอดมินจะตรวจสอบยอดเงินจริงก่อนอนุมัติ · คำขอหมดอายุใน 2 ชั่วโมง';
+                }
                 document.getElementById('topupResultPanel').classList.remove('hidden');
                 document.getElementById('topupResultPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
                 document.getElementById('slipRefInput').value = '';
+                if (document.getElementById('tmVoucherUrl')) document.getElementById('tmVoucherUrl').value = '';
                 await loadMyTopupRequests();
+                if (window.playUiSound) playUiSound('success');
             } catch (err) {
                 alert('ส่งคำขอไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'));
             } finally {
@@ -427,6 +456,7 @@
                 btn.textContent = 'ส่งคำขอเติมเงินเพื่อตรวจสอบ';
             }
         }
+
 
         refreshQrCode();
         loadMyTopupRequests();

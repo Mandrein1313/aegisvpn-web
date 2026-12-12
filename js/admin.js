@@ -623,38 +623,74 @@ async function loadAdminProfiles() {
 }
 
 async function loadTopupRequests() {
-    const sb = getSupabaseClient();
     const box = document.getElementById('adminTopupRequests');
-    if (!sb || !box) return;
-    box.innerHTML = '<p class="text-sm text-slate-400">กำลังโหลดคำขอเติมเงิน...</p>';
-    const { data, error } = await sb.from('topup_requests')
-        .select('id,user_id,amount,method,reference,status,created_at,reviewed_at,customer:profiles!topup_requests_user_id_fkey(email)')
-        .order('created_at', { ascending: false }).limit(100);
-    if (error) {
-        box.innerHTML = '<p class="text-sm text-rose-300">โหลดรายการไม่สำเร็จ: ' + escapeAdminText(error.message) + '</p>';
-        return;
+    const sb = getSupabaseClient();
+    if (!box || !sb) return;
+    box.innerHTML = '<p class="text-sm text-slate-400">กำลังโหลด...</p>';
+    try {
+        const { data, error } = await sb.from('topup_requests')
+            .select('id,user_id,amount,method,reference,status,created_at,expires_at,admin_note,reviewed_at,customer:profiles!topup_requests_user_id_fkey(email)')
+            .order('created_at', { ascending: false })
+            .limit(50);
+        if (error) throw error;
+        if (!data?.length) {
+            box.innerHTML = '<p class="text-sm text-slate-400">ยังไม่มีคำขอเติมเงิน</p>';
+            return;
+        }
+        const pending = data.filter(r => r.status === 'pending');
+        const others = data.filter(r => r.status !== 'pending');
+        const renderRow = (r) => {
+            const email = r.customer?.email || r.user_id;
+            const statusMap = {
+                pending: 'รอตรวจสอบ',
+                approved: 'อนุมัติแล้ว',
+                rejected: 'ปฏิเสธ',
+                expired: 'หมดอายุ'
+            };
+            const status = statusMap[r.status] || r.status;
+            const color = r.status === 'pending' ? 'text-amber-300'
+                : r.status === 'approved' ? 'text-emerald-300'
+                : r.status === 'expired' ? 'text-slate-400'
+                : 'text-rose-300';
+            const created = new Date(r.created_at).toLocaleString('th-TH');
+            const expires = r.expires_at ? new Date(r.expires_at).toLocaleString('th-TH') : '-';
+            const isExpiredPending = r.status === 'pending' && r.expires_at && new Date(r.expires_at) < new Date();
+            const note = r.admin_note ? `<p class="text-[11px] text-slate-400 mt-1">หมายเหตุ: ${escapeHtml(r.admin_note)}</p>` : '';
+            const actions = (r.status === 'pending' && !isExpiredPending) ? `
+                <div class="flex flex-wrap gap-2 mt-2">
+                  <button type="button" onclick="copyTopupRef('${escapeHtml(r.reference)}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-sky-300">คัดลอกเลขอ้างอิง</button>
+                  <button type="button" onclick="reviewTopupRequest(${r.id}, true)" class="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-[11px] text-emerald-300 font-semibold">อนุมัติ</button>
+                  <button type="button" onclick="reviewTopupRequest(${r.id}, false)" class="px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-[11px] text-rose-300 font-semibold">ปฏิเสธ</button>
+                </div>` : `
+                <div class="flex flex-wrap gap-2 mt-2">
+                  <button type="button" onclick="copyTopupRef('${escapeHtml(r.reference)}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-sky-300">คัดลอกเลขอ้างอิง</button>
+                </div>`;
+            return `<div class="bg-[#070b14] border border-slate-800 rounded-xl p-3 space-y-1">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <p class="font-semibold text-white">#${r.id} · ฿${Number(r.amount).toFixed(2)} · ${r.method === 'promptpay' ? 'PromptPay' : 'TrueMoney'}</p>
+                  <p class="text-xs text-slate-400">${escapeHtml(email)}</p>
+                  <p class="text-[11px] text-slate-500 mt-0.5">ส่งเมื่อ ${created} · หมดอายุ ${expires}</p>
+                  <p class="text-[11px] text-slate-300 mt-0.5 font-mono break-all">อ้างอิง: ${escapeHtml(r.reference)}</p>
+                  ${note}
+                </div>
+                <span class="text-xs font-semibold ${color} whitespace-nowrap">${isExpiredPending ? 'หมดเวลา (ยังไม่รีวิว)' : status}</span>
+              </div>
+              ${actions}
+            </div>`;
+        };
+        box.innerHTML = `
+          <div class="space-y-2">
+            <p class="text-xs font-semibold text-amber-300">รอตรวจสอบ (${pending.length})</p>
+            ${pending.length ? pending.map(renderRow).join('') : '<p class="text-xs text-slate-500">ไม่มีรายการรอ</p>'}
+          </div>
+          <div class="space-y-2 pt-3 border-t border-slate-800">
+            <p class="text-xs font-semibold text-slate-400">ประวัติล่าสุด</p>
+            ${others.length ? others.map(renderRow).join('') : '<p class="text-xs text-slate-500">ยังไม่มีประวัติ</p>'}
+          </div>`;
+    } catch (err) {
+        box.innerHTML = '<p class="text-sm text-rose-400">โหลดไม่สำเร็จ: ' + (err?.message || 'error') + '</p>';
     }
-    if (!data?.length) {
-        box.innerHTML = '<p class="text-sm text-slate-400">ยังไม่มีคำขอเติมเงิน</p>';
-        return;
-    }
-    box.innerHTML = data.map(r => {
-        const status = r.status === 'pending' ? 'รอตรวจสอบ' : r.status === 'approved' ? 'อนุมัติแล้ว' : 'ปฏิเสธ';
-        const email = r.customer?.email || r.user_id;
-        const created = new Date(r.created_at).toLocaleString('th-TH');
-        const actions = r.status === 'pending' ? `
-          <div class="flex gap-2 mt-3">
-            <button onclick="reviewTopupRequest(${Number(r.id)}, true)" class="px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold">อนุมัติหลังตรวจยอดเงินจริง</button>
-            <button onclick="reviewTopupRequest(${Number(r.id)}, false)" class="px-3 py-2 rounded-lg bg-rose-600/20 text-rose-300 border border-rose-500/30 text-xs">ปฏิเสธ</button>
-          </div>` : '';
-        return `<article class="bg-[#070b14] border border-slate-800 rounded-xl p-4">
-          <div class="flex flex-wrap justify-between gap-2"><strong class="text-white">คำขอ #${Number(r.id)} · ฿${Number(r.amount).toFixed(2)}</strong>
-          <span class="text-xs ${r.status === 'pending' ? 'text-amber-300' : r.status === 'approved' ? 'text-emerald-300' : 'text-rose-300'}">${status}</span></div>
-          <p class="text-sm text-slate-300 mt-2 break-all">ลูกค้า: ${escapeAdminText(email)}</p>
-          <p class="text-xs text-slate-400 mt-1">ช่องทาง: ${escapeAdminText(r.method)} · ส่งเมื่อ: ${escapeAdminText(created)}</p>
-          <p class="text-xs text-slate-400 mt-1 break-all">เลขอ้างอิง/หลักฐาน: ${escapeAdminText(r.reference)}</p>${actions}
-        </article>`;
-    }).join('');
 }
 
 function escapeAdminText(value) {
@@ -662,23 +698,46 @@ function escapeAdminText(value) {
 }
 
 async function reviewTopupRequest(requestId, approve) {
-    const promptText = approve
-        ? 'ยืนยันว่าตรวจสอบยอดเงินจริงจากบัญชีรับเงิน/ผู้ให้บริการแล้ว และต้องการอนุมัติคำขอนี้หรือไม่?'
-        : 'ยืนยันปฏิเสธคำขอเติมเงินนี้หรือไม่?';
-    if (!confirm(promptText)) return;
+    let adminNote = null;
+    if (approve) {
+        if (!confirm('ยืนยันว่าตรวจสอบยอดเงินจริงจากบัญชีรับเงินแล้ว และต้องการอนุมัติคำขอ #' + requestId + ' หรือไม่?')) return;
+        adminNote = prompt('หมายเหตุ (ไม่บังคับ) เช่น ตรวจพบยอดเข้าแล้ว', '') || null;
+    } else {
+        adminNote = prompt('ระบุเหตุผลที่ปฏิเสธ (บังคับ) เช่น ยอดไม่เข้า / เลขอ้างอิงไม่ตรง', '');
+        if (adminNote === null) return;
+        adminNote = (adminNote || '').trim();
+        if (!adminNote) {
+            alert('ต้องระบุเหตุผลเมื่อปฏิเสธ');
+            return;
+        }
+        if (!confirm('ยืนยันปฏิเสธคำขอ #' + requestId + ' ?')) return;
+    }
     const sb = getSupabaseClient();
     try {
         const { data, error } = await sb.rpc('review_topup_request', {
-            p_request_id: requestId, p_approve: approve
+            p_request_id: requestId,
+            p_approve: approve,
+            p_admin_note: adminNote
         });
         if (error) throw error;
         if (!data?.ok) throw new Error(data?.message || 'ดำเนินการไม่สำเร็จ');
         alert(approve ? 'อนุมัติแล้ว เครดิตลูกค้าเพิ่มในฐานข้อมูลเรียบร้อย' : 'ปฏิเสธคำขอแล้ว');
         await loadTopupRequests();
-        await loadAdminProfiles();
-        renderAdminUsers();
+        if (typeof loadAdminProfiles === 'function') await loadAdminProfiles();
+        if (typeof renderAdminUsers === 'function') renderAdminUsers();
     } catch (err) {
         alert('ดำเนินการไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'));
+    }
+}
+
+function copyTopupRef(ref) {
+    if (!ref) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(ref).then(() => alert('คัดลอกเลขอ้างอิงแล้ว')).catch(() => {
+            window.prompt('คัดลอกเลขอ้างอิงนี้', ref);
+        });
+    } else {
+        window.prompt('คัดลอกเลขอ้างอิงนี้', ref);
     }
 }
 
