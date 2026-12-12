@@ -1,3 +1,28 @@
+-- Compatibility migration: older chat widget used support_messages with
+-- user_email/sender/message columns. Preserve that legacy table before creating
+-- the thread-based schema expected by the current customer and admin clients.
+do $$
+begin
+  if to_regclass('public.support_messages') is not null
+     and exists (
+       select 1 from information_schema.columns
+       where table_schema = 'public' and table_name = 'support_messages'
+         and column_name = 'user_email'
+     )
+     and not exists (
+       select 1 from information_schema.columns
+       where table_schema = 'public' and table_name = 'support_messages'
+         and column_name = 'thread_id'
+     ) then
+    if to_regclass('public.support_messages_legacy') is null then
+      alter table public.support_messages rename to support_messages_legacy;
+    else
+      raise exception 'Both legacy and current support_messages tables exist; inspect them before migration.';
+    end if;
+  end if;
+end;
+$$;
+
 -- SecureVPN Live Support Chat
 -- Run once in Supabase SQL Editor
 

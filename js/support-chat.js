@@ -3,6 +3,7 @@
     const STORAGE_KEY_PREFIX = 'svpn_support_chat_';
     const SOUND_PREF_KEY = 'svpn_sound_enabled';
     let currentUser = null;
+    let supportThreadId = null;
     let isOpen = false;
     let isExpanded = false;
     let pollTimer = null;
@@ -300,107 +301,73 @@
     function renderMessages() {
         const container = document.getElementById('svpnSupportMessages');
         if (!container) return;
-
-        const welcomeHtml = `
-            <div class="flex justify-start">
-                <div class="max-w-[85%] rounded-2xl rounded-tl-sm bg-slate-800/90 border border-slate-700/80 px-3.5 py-2.5 text-xs text-slate-200 leading-relaxed">
-                    <p class="font-semibold text-blue-300 mb-1">แอดมิน</p>
-                    <p>สวัสดีครับ ยินดีต้อนรับสู่ SecureVPN Support มีอะไรให้ทีมงานช่วยเหลือไหมครับ?</p>
-                </div>
-            </div>
-        `;
-
         const listHtml = messages.map(m => {
-            const isAdmin = m.sender === 'admin';
+            const isAdmin = m.sender_role === 'admin' || m.sender_role === 'system';
             const imgHtml = m.image_url
                 ? `<a href="${escapeHtml(m.image_url)}" target="_blank" rel="noopener"><img src="${escapeHtml(m.image_url)}" alt="แนบรูป" class="mt-1.5 rounded-xl max-h-52 border border-white/10"></a>`
                 : '';
-            const textHtml = m.message ? `<p class="whitespace-pre-wrap break-words">${escapeHtml(m.message)}</p>` : '';
-
-            if (isAdmin) {
-                return `
-                    <div class="flex justify-start">
-                        <div class="max-w-[85%] rounded-2xl rounded-tl-sm bg-slate-800/95 border border-slate-700 px-3.5 py-2.5 text-xs text-slate-100 leading-relaxed">
-                            <p class="font-semibold text-slate-300 mb-1">แอดมิน</p>
-                            ${textHtml}
-                            ${imgHtml}
-                            <p class="text-[10px] text-slate-400 mt-1">${formatTime(m.created_at)}</p>
-                        </div>
-                    </div>
-                `;
-            }
-
+            const textHtml = m.body ? `<p class="whitespace-pre-wrap break-words">${escapeHtml(m.body)}</p>` : '';
             return `
-                <div class="flex justify-end">
-                    <div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-blue-600 px-3.5 py-2.5 text-xs text-white leading-relaxed shadow">
-                        <p class="font-semibold text-blue-100 mb-1">คุณ</p>
+                <div class="flex ${isAdmin ? 'justify-start' : 'justify-end'}">
+                    <div class="max-w-[85%] rounded-2xl ${isAdmin ? 'rounded-tl-sm bg-slate-800/95 border border-slate-700 text-slate-100' : 'rounded-tr-sm bg-blue-600 text-white'} px-3.5 py-2.5 text-xs leading-relaxed shadow">
+                        <p class="font-semibold ${isAdmin ? 'text-slate-300' : 'text-blue-100'} mb-1">${m.sender_role === 'system' ? 'ระบบ' : (isAdmin ? 'แอดมิน' : 'คุณ')}</p>
                         ${textHtml}
                         ${imgHtml}
-                        <p class="text-[10px] text-blue-200/80 mt-1">${formatTime(m.created_at)}</p>
+                        <p class="text-[10px] opacity-70 mt-1">${formatTime(m.created_at)}</p>
                     </div>
-                </div>
-            `;
+                </div>`;
         }).join('');
-
-        container.innerHTML = welcomeHtml + listHtml;
+        container.innerHTML = listHtml || '<p class="text-xs text-slate-500 text-center mt-8">เริ่มต้นสนทนากับทีมงานได้เลยครับ</p>';
         scrollToBottom();
     }
 
     async function markAdminMessagesRead() {
-        if (!currentUser?.email) return;
         const sb = getSb();
-        if (!sb) return;
+        if (!sb || !supportThreadId || !isOpen) return;
         try {
-            await sb
-                .from('support_messages')
-                .update({ is_read: true })
-                .eq('user_email', currentUser.email.toLowerCase())
-                .eq('sender', 'admin')
-                .eq('is_read', false);
+            await sb.rpc('mark_support_read', { p_thread_id: supportThreadId, p_as_admin: false });
         } catch (_) {}
+    }
+
+    async function ensureSupportThread() {
+        const sb = getSb();
+        if (!sb) throw new Error('ไม่พบการเชื่อมต่อ Supabase');
+        const { data, error } = await sb.rpc('open_support_thread');
+        if (error) throw error;
+        if (!data?.ok || !data?.thread_id) throw new Error(data?.message || 'เปิดห้องแชตไม่สำเร็จ');
+        supportThreadId = data.thread_id;
+        return supportThreadId;
     }
 
     async function fetchMessages() {
         if (!currentUser?.email) return;
-        const email = currentUser.email.toLowerCase();
         const sb = getSb();
-
-        if (sb) {
-            try {
-                const { data, error } = await sb
-                    .from('support_messages')
-                    .select('*')
-                    .eq('user_email', email)
-                    .order('created_at', { ascending: true })
-                    .limit(100);
-
-                if (!error && Array.isArray(data)) {
-                    const prevCount = messages.length;
-                    messages = data;
-                    saveLocalMessages(email, messages);
-
-                    const unreadAdmin = messages.filter(m => m.sender === 'admin' && !m.is_read).length;
-                    updateBadge(unreadAdmin);
-
-                    const latest = messages[messages.length - 1];
-                    if (latest && latest.sender === 'admin' && latest.id !== lastSoundMsgId && prevCount > 0) {
-                        lastSoundMsgId = latest.id;
-                        playIncomingSound();
-                    } else if (latest) {
-                        lastSoundMsgId = latest.id;
-                    }
-
-                    if (isOpen) {
-                        renderMessages();
-                        if (unreadAdmin > 0) markAdminMessagesRead();
-                    }
-                    return;
-                }
-            } catch (_) {}
+        if (!sb) {
+            const box = document.getElementById('svpnSupportMessages');
+            if (box) box.innerHTML = '<p class="text-xs text-rose-400 text-center">ไม่สามารถเชื่อมต่อระบบแชตได้ กรุณาลองใหม่ภายหลัง</p>';
+            return;
         }
-
-        messages = loadLocalMessages(email);
-        if (isOpen) renderMessages();
+        try {
+            if (!supportThreadId) await ensureSupportThread();
+            const { data, error } = await sb.from('support_messages')
+                .select('id,thread_id,sender_id,sender_role,body,image_url,created_at')
+                .eq('thread_id', supportThreadId)
+                .order('created_at', { ascending: true })
+                .limit(200);
+            if (error) throw error;
+            const previousLatest = messages.length ? messages[messages.length - 1]?.id : null;
+            messages = Array.isArray(data) ? data : [];
+            const latest = messages[messages.length - 1];
+            if (latest && latest.sender_role === 'admin' && latest.id !== previousLatest && previousLatest !== null) playIncomingSound();
+            renderMessages();
+            if (isOpen) await markAdminMessagesRead();
+            const { data: threadState } = await sb.from('support_threads')
+                .select('user_unread').eq('id', supportThreadId).maybeSingle();
+            updateBadge(isOpen ? 0 : Number(threadState?.user_unread || 0));
+        } catch (err) {
+            const box = document.getElementById('svpnSupportMessages');
+            if (box) box.innerHTML = `<p class="text-xs text-rose-400 text-center">โหลดแชตไม่สำเร็จ: ${escapeHtml(err?.message || err)}</p>`;
+        }
     }
 
     async function sendSupportMessage(text, imageUrl = null) {
@@ -409,36 +376,22 @@
             window.location.href = 'login.html';
             return;
         }
-
         const cleanText = String(text || '').trim();
         if (!cleanText && !imageUrl) return;
-
-        const email = currentUser.email.toLowerCase();
-        const payload = {
-            user_id: currentUser.id || null,
-            user_email: email,
-            user_name: currentUser.fullName || currentUser.full_name || email.split('@')[0],
-            sender: 'customer',
-            message: cleanText,
-            image_url: imageUrl,
-            is_read: false
-        };
-
-        const optimistic = {
-            ...payload,
-            id: 'tmp_' + Date.now(),
-            created_at: new Date().toISOString()
-        };
-        messages.push(optimistic);
-        saveLocalMessages(email, messages);
-        renderMessages();
-
         const sb = getSb();
-        if (sb) {
-            try {
-                await sb.from('support_messages').insert(payload);
-                await fetchMessages();
-            } catch (_) {}
+        if (!sb) return alert('ไม่สามารถเชื่อมต่อระบบแชตได้ กรุณาลองใหม่');
+        try {
+            if (!supportThreadId) await ensureSupportThread();
+            const { data, error } = await sb.rpc('send_support_message', {
+                p_thread_id: supportThreadId,
+                p_body: cleanText,
+                p_image_url: imageUrl
+            });
+            if (error) throw error;
+            if (!data?.ok) throw new Error(data?.message || 'ส่งข้อความไม่สำเร็จ');
+            await fetchMessages();
+        } catch (err) {
+            alert('ส่งข้อความไม่สำเร็จ: ' + (err?.message || err));
         }
     }
 
@@ -499,20 +452,20 @@
         pollTimer = setInterval(fetchMessages, 5000);
 
         const sb = getSb();
-        if (sb && !realtimeChannel) {
-            try {
-                realtimeChannel = sb
-                    .channel('support-chat-' + currentUser.email.toLowerCase())
+        if (sb) {
+            ensureSupportThread().then(threadId => {
+                if (realtimeChannel) { try { sb.removeChannel(realtimeChannel); } catch (_) {} }
+                realtimeChannel = sb.channel('support-chat-thread-' + threadId)
                     .on('postgres_changes', {
-                        event: '*',
-                        schema: 'public',
-                        table: 'support_messages',
-                        filter: 'user_email=eq.' + currentUser.email.toLowerCase()
-                    }, () => {
-                        fetchMessages();
-                    })
+                        event: 'INSERT', schema: 'public', table: 'support_messages',
+                        filter: 'thread_id=eq.' + threadId
+                    }, () => fetchMessages())
                     .subscribe();
-            } catch (_) {}
+                fetchMessages();
+            }).catch(err => {
+                const box = document.getElementById('svpnSupportMessages');
+                if (box) box.innerHTML = `<p class="text-xs text-rose-400 text-center">เริ่มแชตไม่ได้: ${escapeHtml(err?.message || err)}</p>`;
+            });
         }
     }
 
