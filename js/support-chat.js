@@ -1,293 +1,524 @@
-// SecureVPN Live Support — customer floating chat widget
+// SecureVPN Live Customer Support Chat Widget (Supabase + Local Fallback)
 (function () {
-    if (window.__svpnSupportChatLoaded) return;
-    window.__svpnSupportChatLoaded = true;
+    const STORAGE_KEY_PREFIX = 'svpn_support_chat_';
+    const SOUND_PREF_KEY = 'svpn_sound_enabled';
+    let currentUser = null;
+    let isOpen = false;
+    let isExpanded = false;
+    let pollTimer = null;
+    let realtimeChannel = null;
+    let messages = [];
+    let lastSoundMsgId = null;
 
-    const GREET_SHOWN_KEY = 'svpn_support_greet_v1';
+    function getUser() {
+        if (typeof getCurrentUser === 'function') {
+            return getCurrentUser();
+        }
+        try {
+            const raw = localStorage.getItem('svpn_current_user') || sessionStorage.getItem('svpn_current_user');
+            return raw ? JSON.parse(raw) : null;
+        } catch (_) {
+            return null;
+        }
+    }
 
     function getSb() {
-        if (typeof getSupabaseClient === 'function') return getSupabaseClient();
-        return window._securevpnSbClient || window.supabaseClient || null;
+        return typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
     }
 
-    function esc(s) {
-        return String(s ?? '').replace(/[&<>"']/g, (c) => (
-            { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-        ));
+    function escapeHtml(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
     }
 
-    function fmtTime(iso) {
+    function formatTime(iso) {
+        if (!iso) return '';
         try {
-            return new Date(iso).toLocaleString('th-TH', {
-                hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short'
-            });
+            const d = new Date(iso);
+            return d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) +
+                ' • ' + d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
         } catch (_) {
             return '';
         }
     }
 
-    const state = {
-        open: false,
-        threadId: null,
-        loading: false,
-        messages: [],
-        channel: null,
-        unread: 0
-    };
-
-    function ensureUi() {
-        if (document.getElementById('svpnSupportRoot')) return;
-
-        const root = document.createElement('div');
-        root.id = 'svpnSupportRoot';
-        root.innerHTML = `
-<style>
-#svpnSupportRoot{position:fixed;right:16px;bottom:16px;z-index:9999;font-family:Prompt,system-ui,sans-serif}
-#svpnSupportBtn{width:56px;height:56px;border-radius:9999px;border:0;background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;box-shadow:0 10px 30px rgba(37,99,235,.45);cursor:pointer;display:flex;align-items:center;justify-content:center;position:relative}
-#svpnSupportBtn:hover{filter:brightness(1.08)}
-#svpnSupportBadge{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;padding:0 6px;border-radius:9999px;background:#f43f5e;color:#fff;font-size:11px;font-weight:700;display:none;align-items:center;justify-content:center}
-#svpnSupportPanel{width:min(360px,calc(100vw - 24px));height:min(520px,calc(100vh - 100px));background:#0d1424;border:1px solid #1e293b;border-radius:20px;box-shadow:0 20px 50px rgba(0,0,0,.45);display:none;flex-direction:column;overflow:hidden;margin-bottom:12px}
-#svpnSupportPanel.open{display:flex}
-#svpnSupportHead{padding:14px 16px;background:#111827;border-bottom:1px solid #1f2937;display:flex;align-items:center;justify-content:space-between;gap:8px}
-#svpnSupportHead h3{margin:0;color:#fff;font-size:14px;font-weight:700}
-#svpnSupportHead p{margin:2px 0 0;color:#94a3b8;font-size:11px}
-#svpnSupportClose{border:0;background:transparent;color:#94a3b8;cursor:pointer;font-size:18px;line-height:1}
-#svpnSupportBody{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px;background:#070b14}
-.svpn-msg-row{display:flex;width:100%}
-.svpn-msg-row.customer{justify-content:flex-end}
-.svpn-msg-row.admin,.svpn-msg-row.system{justify-content:flex-start}
-.svpn-msg{max-width:85%;padding:8px 12px;border-radius:14px;font-size:13px;line-height:1.45;word-break:break-word}
-.svpn-msg.customer{background:#2563eb;color:#fff;border-bottom-right-radius:4px}
-.svpn-msg.admin{background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-bottom-left-radius:4px}
-.svpn-msg.system{background:#0f172a;color:#93c5fd;border:1px dashed #334155;border-bottom-left-radius:4px;font-size:12px}
-.svpn-msg .who{display:block;font-size:10px;font-weight:700;margin-bottom:2px;opacity:.85}
-.svpn-msg .meta{display:block;margin-top:4px;font-size:10px;opacity:.7}
-.svpn-msg img{display:block;max-width:100%;border-radius:10px;margin-top:6px}
-#svpnSupportForm{display:flex;gap:8px;padding:10px;border-top:1px solid #1e293b;background:#0d1424}
-#svpnSupportInput{flex:1;border:1px solid #334155;background:#070b14;color:#fff;border-radius:12px;padding:10px 12px;font-size:13px;outline:none}
-#svpnSupportInput:focus{border-color:#3b82f6}
-#svpnSupportSend,#svpnSupportImgBtn{border:0;border-radius:12px;padding:0 12px;cursor:pointer;font-size:12px;font-weight:700}
-#svpnSupportSend{background:#2563eb;color:#fff}
-#svpnSupportImgBtn{background:#1e293b;color:#cbd5e1}
-#svpnSupportStatus{font-size:11px;color:#64748b;padding:0 12px 8px;background:#0d1424}
-</style>
-<div id="svpnSupportPanel" aria-live="polite">
-  <div id="svpnSupportHead">
-    <div>
-      <h3>SecureVPN Support</h3>
-      <p id="svpnSupportOnline">ทีมงานพร้อมช่วยเหลือ</p>
-    </div>
-    <button type="button" id="svpnSupportClose" aria-label="ปิด">×</button>
-  </div>
-  <div id="svpnSupportBody"></div>
-  <div id="svpnSupportStatus">เข้าสู่ระบบเพื่อคุยกับแอดมิน</div>
-  <form id="svpnSupportForm">
-    <input id="svpnSupportInput" type="text" maxlength="2000" placeholder="พิมพ์ข้อความของคุณ..." autocomplete="off" />
-    <button type="button" id="svpnSupportImgBtn" title="แนบลิงก์รูป">รูป</button>
-    <button type="submit" id="svpnSupportSend">ส่ง</button>
-  </form>
-</div>
-<button type="button" id="svpnSupportBtn" aria-label="แชตกับแอดมิน">
-  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a4 4 0 01-4 4H8l-5 3V7a4 4 0 014-4h10a4 4 0 014 4z"/></svg>
-  <span id="svpnSupportBadge">0</span>
-</button>`;
-        document.body.appendChild(root);
-
-        document.getElementById('svpnSupportBtn').onclick = () => togglePanel(true);
-        document.getElementById('svpnSupportClose').onclick = () => togglePanel(false);
-        document.getElementById('svpnSupportForm').onsubmit = onSend;
-        document.getElementById('svpnSupportImgBtn').onclick = onAttachImage;
+    function playIncomingSound() {
+        try {
+            if (localStorage.getItem(SOUND_PREF_KEY) === 'false') return;
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return;
+            const ctx = new Ctx();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(660, ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.14);
+            gain.gain.setValueAtTime(0.08, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.19);
+        } catch (_) {}
     }
 
-    function setBadge(n) {
-        state.unread = n;
+    function getLocalKey(email) {
+        return STORAGE_KEY_PREFIX + String(email || 'guest').toLowerCase();
+    }
+
+    function loadLocalMessages(email) {
+        try {
+            const raw = localStorage.getItem(getLocalKey(email));
+            return raw ? JSON.parse(raw) : [];
+        } catch (_) {
+            return [];
+        }
+    }
+
+    function saveLocalMessages(email, list) {
+        try {
+            localStorage.setItem(getLocalKey(email), JSON.stringify(list.slice(-100)));
+        } catch (_) {}
+    }
+
+    function injectWidget() {
+        if (document.getElementById('svpnSupportWidget')) return;
+
+        const style = document.createElement('style');
+        style.textContent = `
+            #svpnSupportToggle {
+                position: fixed;
+                right: 16px;
+                bottom: 76px;
+                z-index: 9998;
+                width: 52px;
+                height: 52px;
+                border-radius: 9999px;
+                background: linear-gradient(135deg, #2563eb, #1d4ed8);
+                color: #fff;
+                border: 1px solid rgba(147, 197, 253, 0.35);
+                box-shadow: 0 10px 25px rgba(37, 99, 235, 0.45);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                cursor: pointer;
+                transition: transform 0.2s ease, box-shadow 0.2s ease;
+            }
+            @media (min-width: 768px) {
+                #svpnSupportToggle {
+                    bottom: 24px;
+                    right: 24px;
+                }
+            }
+            #svpnSupportToggle:hover {
+                transform: translateY(-2px) scale(1.04);
+            }
+            #svpnSupportBadge {
+                position: absolute;
+                top: -4px;
+                right: -4px;
+                min-width: 20px;
+                height: 20px;
+                padding: 0 5px;
+                border-radius: 9999px;
+                background: #ef4444;
+                color: #fff;
+                font-size: 11px;
+                font-weight: 700;
+                display: none;
+                align-items: center;
+                justify-content: center;
+                border: 2px solid #070b14;
+            }
+            #svpnSupportBox {
+                position: fixed;
+                right: 16px;
+                bottom: 138px;
+                width: min(370px, calc(100vw - 32px));
+                height: 460px;
+                max-height: calc(100vh - 160px);
+                z-index: 9999;
+                background: #0d1424;
+                border: 1px solid rgba(59, 130, 246, 0.35);
+                border-radius: 20px;
+                box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+                display: none;
+                flex-direction: column;
+                overflow: hidden;
+                transition: all 0.2s ease;
+            }
+            @media (min-width: 768px) {
+                #svpnSupportBox {
+                    bottom: 88px;
+                    right: 24px;
+                }
+            }
+            #svpnSupportBox.svpn-expanded {
+                inset: 12px !important;
+                right: 12px !important;
+                bottom: 12px !important;
+                width: calc(100vw - 24px) !important;
+                height: calc(100vh - 24px) !important;
+                max-height: calc(100vh - 24px) !important;
+                border-radius: 18px;
+                z-index: 10050;
+            }
+            #svpnSupportMessages::-webkit-scrollbar {
+                width: 5px;
+            }
+            #svpnSupportMessages::-webkit-scrollbar-thumb {
+                background: rgba(148, 163, 184, 0.25);
+                border-radius: 9999px;
+            }
+        `;
+        document.head.appendChild(style);
+
+        const wrap = document.createElement('div');
+        wrap.id = 'svpnSupportWidget';
+        wrap.innerHTML = `
+            <button id="svpnSupportToggle" type="button" title="แชทติดต่อแอดมิน">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
+                </svg>
+                <span id="svpnSupportBadge">0</span>
+            </button>
+
+            <div id="svpnSupportBox">
+                <div class="px-4 py-3 bg-[#111b33] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                            <h3 class="text-sm font-bold text-white">SecureVPN Support</h3>
+                        </div>
+                        <p class="text-[11px] text-slate-400">ทีมงานพร้อมช่วยเหลือ</p>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button id="svpnSupportExpandBtn" type="button" title="ขยายหน้าจอแชท" class="px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-blue-600 text-slate-200 text-xs flex items-center gap-1 transition">
+                            <svg id="svpnExpandIcon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/>
+                            </svg>
+                            <span id="svpnExpandLabel">ขยาย</span>
+                        </button>
+                        <button id="svpnSupportCloseBtn" type="button" title="ปิดหน้าต่างแชท" class="w-7 h-7 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center text-base">×</button>
+                    </div>
+                </div>
+
+                <div id="svpnSupportMessages" class="flex-1 overflow-y-auto p-3.5 space-y-3 text-sm bg-[#090f1d]"></div>
+
+                <div class="px-3 py-1.5 bg-[#0b1326] border-t border-slate-800/80 text-[11px] text-slate-400 flex items-center justify-between shrink-0">
+                    <span>ออนไลน์ • ข้อความจะถูกส่งถึงทีมงาน</span>
+                </div>
+
+                <form id="svpnSupportForm" class="p-2.5 bg-[#0d1424] border-t border-slate-800 flex items-center gap-2 shrink-0">
+                    <input type="file" id="svpnSupportImageInput" accept="image/*" class="hidden">
+                    <input id="svpnSupportInput" type="text" placeholder="พิมพ์ข้อความของคุณ..." autocomplete="off"
+                        class="flex-1 bg-[#070b14] border border-slate-700 focus:border-blue-500 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none">
+                    <button id="svpnSupportImgBtn" type="button" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium shrink-0">รูป</button>
+                    <button type="submit" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shrink-0">ส่ง</button>
+                </form>
+            </div>
+        `;
+        document.body.appendChild(wrap);
+
+        document.getElementById('svpnSupportToggle').addEventListener('click', () => {
+            setOpen(!isOpen);
+        });
+        document.getElementById('svpnSupportCloseBtn').addEventListener('click', () => {
+            setOpen(false);
+        });
+        document.getElementById('svpnSupportExpandBtn').addEventListener('click', () => {
+            setExpanded(!isExpanded);
+        });
+        document.getElementById('svpnSupportImgBtn').addEventListener('click', () => {
+            document.getElementById('svpnSupportImageInput').click();
+        });
+        document.getElementById('svpnSupportImageInput').addEventListener('change', handleImageUpload);
+        document.getElementById('svpnSupportForm').addEventListener('submit', handleSendSubmit);
+    }
+
+    function setExpanded(expand) {
+        isExpanded = Boolean(expand);
+        const box = document.getElementById('svpnSupportBox');
+        const label = document.getElementById('svpnExpandLabel');
+        const icon = document.getElementById('svpnExpandIcon');
+        if (!box) return;
+
+        if (isExpanded) {
+            box.classList.add('svpn-expanded');
+            if (label) label.textContent = 'ย่อ';
+            if (icon) {
+                icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>';
+            }
+        } else {
+            box.classList.remove('svpn-expanded');
+            if (label) label.textContent = 'ขยาย';
+            if (icon) {
+                icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/>';
+            }
+        }
+        scrollToBottom();
+    }
+
+    function setOpen(open) {
+        isOpen = Boolean(open);
+        const box = document.getElementById('svpnSupportBox');
+        if (!box) return;
+        box.style.display = isOpen ? 'flex' : 'none';
+        if (isOpen) {
+            markAdminMessagesRead();
+            updateBadge(0);
+            renderMessages();
+            scrollToBottom();
+        }
+    }
+
+    window.openSupportChat = function () {
+        setOpen(true);
+    };
+
+    function updateBadge(count) {
         const badge = document.getElementById('svpnSupportBadge');
         if (!badge) return;
-        if (n > 0) {
+        if (count > 0 && !isOpen) {
+            badge.textContent = count > 99 ? '99+' : String(count);
             badge.style.display = 'flex';
-            badge.textContent = String(n > 99 ? '99+' : n);
         } else {
             badge.style.display = 'none';
         }
     }
 
+    function scrollToBottom() {
+        const container = document.getElementById('svpnSupportMessages');
+        if (container) {
+            container.scrollTop = container.scrollHeight;
+        }
+    }
+
     function renderMessages() {
-        const body = document.getElementById('svpnSupportBody');
-        if (!body) return;
-        if (!state.messages.length) {
-            body.innerHTML = '<p style="color:#64748b;font-size:12px;text-align:center;margin-top:24px">ยังไม่มีข้อความ</p>';
-            return;
-        }
-        body.innerHTML = state.messages.map((m) => {
-            const role = m.sender_role || 'system';
-            const who = role === 'customer' ? 'คุณ' : (role === 'admin' ? 'แอดมิน' : 'ระบบ');
-            const img = m.image_url
-                ? `<img src="${esc(m.image_url)}" alt="แนบมา" loading="lazy" />`
+        const container = document.getElementById('svpnSupportMessages');
+        if (!container) return;
+
+        const welcomeHtml = `
+            <div class="flex justify-start">
+                <div class="max-w-[85%] rounded-2xl rounded-tl-sm bg-slate-800/90 border border-slate-700/80 px-3.5 py-2.5 text-xs text-slate-200 leading-relaxed">
+                    <p class="font-semibold text-blue-300 mb-1">แอดมิน</p>
+                    <p>สวัสดีครับ ยินดีต้อนรับสู่ SecureVPN Support มีอะไรให้ทีมงานช่วยเหลือไหมครับ?</p>
+                </div>
+            </div>
+        `;
+
+        const listHtml = messages.map(m => {
+            const isAdmin = m.sender === 'admin';
+            const imgHtml = m.image_url
+                ? `<a href="${escapeHtml(m.image_url)}" target="_blank" rel="noopener"><img src="${escapeHtml(m.image_url)}" alt="แนบรูป" class="mt-1.5 rounded-xl max-h-52 border border-white/10"></a>`
                 : '';
-            return `<div class="svpn-msg-row ${esc(role)}"><div class="svpn-msg ${esc(role)}"><span class="who">${who}</span>${esc(m.body)}${img}<span class="meta">${fmtTime(m.created_at)}</span></div></div>`;
+            const textHtml = m.message ? `<p class="whitespace-pre-wrap break-words">${escapeHtml(m.message)}</p>` : '';
+
+            if (isAdmin) {
+                return `
+                    <div class="flex justify-start">
+                        <div class="max-w-[85%] rounded-2xl rounded-tl-sm bg-slate-800/95 border border-slate-700 px-3.5 py-2.5 text-xs text-slate-100 leading-relaxed">
+                            <p class="font-semibold text-slate-300 mb-1">แอดมิน</p>
+                            ${textHtml}
+                            ${imgHtml}
+                            <p class="text-[10px] text-slate-400 mt-1">${formatTime(m.created_at)}</p>
+                        </div>
+                    </div>
+                `;
+            }
+
+            return `
+                <div class="flex justify-end">
+                    <div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-blue-600 px-3.5 py-2.5 text-xs text-white leading-relaxed shadow">
+                        <p class="font-semibold text-blue-100 mb-1">คุณ</p>
+                        ${textHtml}
+                        ${imgHtml}
+                        <p class="text-[10px] text-blue-200/80 mt-1">${formatTime(m.created_at)}</p>
+                    </div>
+                </div>
+            `;
         }).join('');
-        body.scrollTop = body.scrollHeight;
+
+        container.innerHTML = welcomeHtml + listHtml;
+        scrollToBottom();
     }
 
-    async function ensureAuthUser() {
+    async function markAdminMessagesRead() {
+        if (!currentUser?.email) return;
         const sb = getSb();
-        if (!sb) return null;
-        const { data } = await sb.auth.getSession();
-        return data?.session?.user || null;
-    }
-
-    async function openThread() {
-        const sb = getSb();
-        const user = await ensureAuthUser();
-        const status = document.getElementById('svpnSupportStatus');
-        if (!sb || !user) {
-            if (status) status.textContent = 'กรุณาเข้าสู่ระบบก่อนเริ่มแชตกับแอดมิน';
-            return false;
-        }
-        if (status) status.textContent = 'เชื่อมต่อห้องแชต...';
-        const { data, error } = await sb.rpc('open_support_thread');
-        if (error || !data?.ok) {
-            if (status) status.textContent = 'เปิดห้องแชตไม่สำเร็จ: ' + (error?.message || data?.message || '');
-            return false;
-        }
-        state.threadId = data.thread_id;
-        setBadge(Number(data.user_unread || 0));
-        if (status) status.textContent = 'ออนไลน์ • ข้อความจะถูกส่งถึงทีมงาน';
-        await loadMessages();
-        await subscribeRealtime();
-        await sb.rpc('mark_support_read', { p_thread_id: state.threadId, p_as_admin: false });
-        setBadge(0);
-        return true;
-    }
-
-    async function loadMessages() {
-        const sb = getSb();
-        if (!sb || !state.threadId) return;
-        const { data, error } = await sb
-            .from('support_messages')
-            .select('id,sender_role,body,image_url,created_at')
-            .eq('thread_id', state.threadId)
-            .order('created_at', { ascending: true })
-            .limit(100);
-        if (error) return;
-        state.messages = data || [];
-        renderMessages();
-    }
-
-    async function subscribeRealtime() {
-        const sb = getSb();
-        if (!sb || !state.threadId) return;
-        if (state.channel) {
-            try { sb.removeChannel(state.channel); } catch (_) {}
-            state.channel = null;
-        }
-        state.channel = sb
-            .channel('support-msg-' + state.threadId)
-            .on('postgres_changes', {
-                event: 'INSERT',
-                schema: 'public',
-                table: 'support_messages',
-                filter: 'thread_id=eq.' + state.threadId
-            }, (payload) => {
-                const row = payload.new;
-                if (!row) return;
-                if (state.messages.some((m) => Number(m.id) === Number(row.id))) return;
-                state.messages.push(row);
-                renderMessages();
-                if (!state.open && row.sender_role === 'admin') {
-                    setBadge((state.unread || 0) + 1);
-                }
-                if (state.open && row.sender_role === 'admin') {
-                    const sbc = getSb();
-                    if (sbc) sbc.rpc('mark_support_read', { p_thread_id: state.threadId, p_as_admin: false });
-                    setBadge(0);
-                }
-            })
-            .subscribe();
-    }
-
-    async function togglePanel(forceOpen) {
-        ensureUi();
-        const panel = document.getElementById('svpnSupportPanel');
-        state.open = typeof forceOpen === 'boolean' ? forceOpen : !state.open;
-        if (state.open) {
-            panel.classList.add('open');
-            await openThread();
-        } else {
-            panel.classList.remove('open');
-        }
-    }
-
-    async function onSend(e) {
-        e.preventDefault();
-        const input = document.getElementById('svpnSupportInput');
-        const body = (input?.value || '').trim();
-        if (!body) return;
-        if (!state.threadId) {
-            const ok = await openThread();
-            if (!ok) return;
-        }
-        const sb = getSb();
-        const { data, error } = await sb.rpc('send_support_message', {
-            p_thread_id: state.threadId,
-            p_body: body,
-            p_image_url: null
-        });
-        if (error || !data?.ok) {
-            alert('ส่งไม่สำเร็จ: ' + (error?.message || data?.message || ''));
-            return;
-        }
-        input.value = '';
-        // realtime will append; optimistic if needed
-        await loadMessages();
-    }
-
-    function onAttachImage() {
-        const url = prompt('วางลิงก์รูปภาพ (เช่น สลิปจากไดรฟ์/โฮสต์รูป)');
-        if (!url || !/^https?:\/\//i.test(url.trim())) {
-            if (url !== null) alert('กรุณาใส่ลิงก์ที่ขึ้นต้นด้วย http');
-            return;
-        }
-        const input = document.getElementById('svpnSupportInput');
-        if (input && !input.value.trim()) input.value = 'ส่งรูปสลิป/หลักฐาน';
-        const body = (document.getElementById('svpnSupportInput')?.value || 'ส่งรูปภาพ').trim();
-        (async () => {
-            if (!state.threadId) {
-                const ok = await openThread();
-                if (!ok) return;
-            }
-            const sb = getSb();
-            const { data, error } = await sb.rpc('send_support_message', {
-                p_thread_id: state.threadId,
-                p_body: body,
-                p_image_url: url.trim()
-            });
-            if (error || !data?.ok) {
-                alert('ส่งรูปไม่สำเร็จ: ' + (error?.message || data?.message || ''));
-                return;
-            }
-            const inputEl = document.getElementById('svpnSupportInput');
-            if (inputEl) inputEl.value = '';
-            await loadMessages();
-        })();
-    }
-
-    function boot() {
-        ensureUi();
-        // soft greet once per browser
+        if (!sb) return;
         try {
-            if (!sessionStorage.getItem(GREET_SHOWN_KEY)) {
-                sessionStorage.setItem(GREET_SHOWN_KEY, '1');
-                // do not auto-open aggressively; just keep badge clear
-            }
+            await sb
+                .from('support_messages')
+                .update({ is_read: true })
+                .eq('user_email', currentUser.email.toLowerCase())
+                .eq('sender', 'admin')
+                .eq('is_read', false);
         } catch (_) {}
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', boot);
-    } else {
-        boot();
+    async function fetchMessages() {
+        if (!currentUser?.email) return;
+        const email = currentUser.email.toLowerCase();
+        const sb = getSb();
+
+        if (sb) {
+            try {
+                const { data, error } = await sb
+                    .from('support_messages')
+                    .select('*')
+                    .eq('user_email', email)
+                    .order('created_at', { ascending: true })
+                    .limit(100);
+
+                if (!error && Array.isArray(data)) {
+                    const prevCount = messages.length;
+                    messages = data;
+                    saveLocalMessages(email, messages);
+
+                    const unreadAdmin = messages.filter(m => m.sender === 'admin' && !m.is_read).length;
+                    updateBadge(unreadAdmin);
+
+                    const latest = messages[messages.length - 1];
+                    if (latest && latest.sender === 'admin' && latest.id !== lastSoundMsgId && prevCount > 0) {
+                        lastSoundMsgId = latest.id;
+                        playIncomingSound();
+                    } else if (latest) {
+                        lastSoundMsgId = latest.id;
+                    }
+
+                    if (isOpen) {
+                        renderMessages();
+                        if (unreadAdmin > 0) markAdminMessagesRead();
+                    }
+                    return;
+                }
+            } catch (_) {}
+        }
+
+        messages = loadLocalMessages(email);
+        if (isOpen) renderMessages();
     }
 
-    window.svpnOpenSupportChat = () => togglePanel(true);
+    async function sendSupportMessage(text, imageUrl = null) {
+        if (!currentUser?.email) {
+            alert('กรุณาเข้าสู่ระบบก่อนแชทกับแอดมิน');
+            window.location.href = 'login.html';
+            return;
+        }
+
+        const cleanText = String(text || '').trim();
+        if (!cleanText && !imageUrl) return;
+
+        const email = currentUser.email.toLowerCase();
+        const payload = {
+            user_id: currentUser.id || null,
+            user_email: email,
+            user_name: currentUser.fullName || currentUser.full_name || email.split('@')[0],
+            sender: 'customer',
+            message: cleanText,
+            image_url: imageUrl,
+            is_read: false
+        };
+
+        const optimistic = {
+            ...payload,
+            id: 'tmp_' + Date.now(),
+            created_at: new Date().toISOString()
+        };
+        messages.push(optimistic);
+        saveLocalMessages(email, messages);
+        renderMessages();
+
+        const sb = getSb();
+        if (sb) {
+            try {
+                await sb.from('support_messages').insert(payload);
+                await fetchMessages();
+            } catch (_) {}
+        }
+    }
+
+    async function handleSendSubmit(e) {
+        e.preventDefault();
+        const input = document.getElementById('svpnSupportInput');
+        if (!input) return;
+        const val = input.value;
+        if (!val.trim()) return;
+        input.value = '';
+        await sendSupportMessage(val, null);
+    }
+
+    function handleImageUpload(e) {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        if (!file.type.startsWith('image/')) {
+            alert('กรุณาเลือกไฟล์รูปภาพเท่านั้น');
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+            const img = new Image();
+            img.onload = async function () {
+                const canvas = document.createElement('canvas');
+                const maxSide = 900;
+                let w = img.width;
+                let h = img.height;
+                if (w > maxSide || h > maxSide) {
+                    if (w > h) {
+                        h = Math.round((h * maxSide) / w);
+                        w = maxSide;
+                    } else {
+                        w = Math.round((w * maxSide) / h);
+                        h = maxSide;
+                    }
+                }
+                canvas.width = w;
+                canvas.height = h;
+                canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+                await sendSupportMessage('', dataUrl);
+            };
+            img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function initSupportChat() {
+        currentUser = getUser();
+        if (!currentUser) return;
+
+        injectWidget();
+        fetchMessages();
+
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(fetchMessages, 5000);
+
+        const sb = getSb();
+        if (sb && !realtimeChannel) {
+            try {
+                realtimeChannel = sb
+                    .channel('support-chat-' + currentUser.email.toLowerCase())
+                    .on('postgres_changes', {
+                        event: '*',
+                        schema: 'public',
+                        table: 'support_messages',
+                        filter: 'user_email=eq.' + currentUser.email.toLowerCase()
+                    }, () => {
+                        fetchMessages();
+                    })
+                    .subscribe();
+            } catch (_) {}
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initSupportChat);
+    } else {
+        initSupportChat();
+    }
 })();
