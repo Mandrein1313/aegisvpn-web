@@ -655,23 +655,23 @@ async function loadTopupRequests() {
             const created = new Date(r.created_at).toLocaleString('th-TH');
             const expires = r.expires_at ? new Date(r.expires_at).toLocaleString('th-TH') : '-';
             const isExpiredPending = r.status === 'pending' && r.expires_at && new Date(r.expires_at) < new Date();
-            const note = r.admin_note ? `<p class="text-[11px] text-slate-400 mt-1">หมายเหตุ: ${escapeHtml(r.admin_note)}</p>` : '';
+            const note = r.admin_note ? `<p class="text-[11px] text-slate-400 mt-1">หมายเหตุ: ${escapeAdminText(r.admin_note)}</p>` : '';
             const actions = (r.status === 'pending' && !isExpiredPending) ? `
                 <div class="flex flex-wrap gap-2 mt-2">
-                  <button type="button" onclick="copyTopupRef('${escapeHtml(r.reference)}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-sky-300">คัดลอกเลขอ้างอิง</button>
+                  <button type="button" onclick="copyTopupRef('${escapeAdminText(r.reference)}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-sky-300">คัดลอกเลขอ้างอิง</button>
                   <button type="button" onclick="reviewTopupRequest(${r.id}, true)" class="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-[11px] text-emerald-300 font-semibold">อนุมัติ</button>
                   <button type="button" onclick="reviewTopupRequest(${r.id}, false)" class="px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-[11px] text-rose-300 font-semibold">ปฏิเสธ</button>
                 </div>` : `
                 <div class="flex flex-wrap gap-2 mt-2">
-                  <button type="button" onclick="copyTopupRef('${escapeHtml(r.reference)}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-sky-300">คัดลอกเลขอ้างอิง</button>
+                  <button type="button" onclick="copyTopupRef('${escapeAdminText(r.reference)}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-sky-300">คัดลอกเลขอ้างอิง</button>
                 </div>`;
             return `<div class="bg-[#070b14] border border-slate-800 rounded-xl p-3 space-y-1">
               <div class="flex items-start justify-between gap-3">
                 <div>
                   <p class="font-semibold text-white">#${r.id} · ฿${Number(r.amount).toFixed(2)} · ${r.method === 'promptpay' ? 'PromptPay' : 'TrueMoney'}</p>
-                  <p class="text-xs text-slate-400">${escapeHtml(email)}</p>
+                  <p class="text-xs text-slate-400">${escapeAdminText(email)}</p>
                   <p class="text-[11px] text-slate-500 mt-0.5">ส่งเมื่อ ${created} · หมดอายุ ${expires}</p>
-                  <p class="text-[11px] text-slate-300 mt-0.5 font-mono break-all">อ้างอิง: ${escapeHtml(r.reference)}</p>
+                  <p class="text-[11px] text-slate-300 mt-0.5 font-mono break-all">อ้างอิง: ${escapeAdminText(r.reference)}</p>
                   ${note}
                 </div>
                 <span class="text-xs font-semibold ${color} whitespace-nowrap">${isExpiredPending ? 'หมดเวลา (ยังไม่รีวิว)' : status}</span>
@@ -696,6 +696,8 @@ async function loadTopupRequests() {
 function escapeAdminText(value) {
     return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
+function escapeHtml(value) { return escapeAdminText(value); }
+
 
 async function reviewTopupRequest(requestId, approve) {
     let adminNote = null;
