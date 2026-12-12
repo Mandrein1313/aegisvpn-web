@@ -267,9 +267,17 @@ function requireAuth() {
     });
 })();
 
+const HISTORY_MAX_ITEMS = 30;
+
 function addHistoryItem(title, amount, userEmail = null) {
     const u = userEmail || (getCurrentUser() ? getCurrentUser().email : 'guest');
-    const list = JSON.parse(localStorage.getItem(STORAGE_HISTORY_KEY) || '[]');
+    let list = [];
+    try {
+        list = JSON.parse(localStorage.getItem(STORAGE_HISTORY_KEY) || '[]');
+        if (!Array.isArray(list)) list = [];
+    } catch (_) {
+        list = [];
+    }
     list.unshift({
         id: 'TX-' + Math.floor(100000 + Math.random() * 900000),
         userEmail: u,
@@ -277,7 +285,25 @@ function addHistoryItem(title, amount, userEmail = null) {
         amount,
         date: new Date().toLocaleString('th-TH')
     });
+    // เก็บเฉพาะรายการล่าสุด ไม่ให้บloat ในเครื่องลูกค้า
+    if (list.length > HISTORY_MAX_ITEMS) list = list.slice(0, HISTORY_MAX_ITEMS);
     localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(list));
+}
+
+function getHistoryItems(limit = HISTORY_MAX_ITEMS) {
+    let list = [];
+    try {
+        list = JSON.parse(localStorage.getItem(STORAGE_HISTORY_KEY) || '[]');
+        if (!Array.isArray(list)) list = [];
+    } catch (_) {
+        list = [];
+    }
+    // ตัดของเก่าทิ้งด้วยทุกครั้งที่อ่าน
+    if (list.length > HISTORY_MAX_ITEMS) {
+        list = list.slice(0, HISTORY_MAX_ITEMS);
+        localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(list));
+    }
+    return list.slice(0, Math.max(0, limit || HISTORY_MAX_ITEMS));
 }
 
 const STORAGE_PROMO_CODES_KEY = 'svpn_promo_codes';

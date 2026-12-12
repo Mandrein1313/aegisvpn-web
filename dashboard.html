@@ -164,7 +164,14 @@
 
             <!-- Right Column: Server Selector & VPN Config Key -->
             <div class="lg:col-span-7 space-y-6">
-                <div class="bg-[#0d1424] border border-slate-800 rounded-3xl p-5 sm:p-6 space-y-4">
+                <div id="vpnConfigSection" class="bg-[#0d1424] border border-slate-800 rounded-3xl p-5 sm:p-6 space-y-4 relative">
+                    <div id="vpnConfigLock" class="hidden absolute inset-0 z-20 rounded-3xl bg-[#070b14]/92 backdrop-blur-[2px] flex items-center justify-center p-6">
+                        <div class="text-center space-y-3 max-w-sm">
+                            <p class="text-base font-bold text-white">เซิร์ฟเวอร์ถูกซ่อนแล้ว</p>
+                            <p id="vpnConfigLockMsg" class="text-xs text-slate-300 leading-relaxed">แพ็กเกจหมดอายุหรือยังไม่มีแพ็กเกจ กรุณาต่ออายุเพื่อดู Config / Key</p>
+                            <a href="packages.html" class="inline-block px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition">ซื้อ/ต่ออายุแพ็กเกจ</a>
+                        </div>
+                    </div>
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <div>
                             <h2 class="text-base font-bold text-white">ข้อมูลเชื่อมต่อ VPN (Config & Key)</h2>
@@ -280,6 +287,40 @@
         };
 
         
+        
+        function applyVpnAccessLock() {
+            const lock = document.getElementById('vpnConfigLock');
+            const msg = document.getElementById('vpnConfigLockMsg');
+            const select = document.getElementById('dashServerSelect');
+            const codeEl = document.getElementById('vpnConfigCode');
+            const active = hasActivePlan(user);
+            if (!lock) return;
+            if (active) {
+                lock.classList.add('hidden');
+                if (select) select.disabled = false;
+                if (typeof updateConfigPreview === 'function') updateConfigPreview();
+                return;
+            }
+            lock.classList.remove('hidden');
+            if (msg) {
+                if (!user || !user.plan) {
+                    msg.textContent = 'ยังไม่มีแพ็กเกจที่ใช้งานอยู่ กรุณาซื้อแพ็กเกจเพื่อดูเซิร์ฟเวอร์และ Config';
+                } else {
+                    msg.textContent = 'แพ็กเกจหมดอายุแล้ว เซิร์ฟเวอร์ถูกซ่อน กรุณาต่ออายุเพื่อใช้งานต่อ';
+                }
+            }
+            if (select) select.disabled = true;
+            if (codeEl) codeEl.textContent = '— ซ่อนข้อมูลเชื่อมต่อ เพราะแพ็กเกจหมดอายุหรือยังไม่มีแพ็กเกจ —';
+        }
+
+        function hasActivePlan(userObj) {
+            if (!userObj || !userObj.plan) return false;
+            const exp = parsePlanExpiresAt(userObj);
+            // ถ้าไม่มีวันหมดอายุ ถือว่ายังใช้ได้แบบเดิม (บัญชีเก่า) แต่แนะนำให้มี expires
+            if (!exp) return true;
+            return exp > Date.now();
+        }
+
         function parsePlanExpiresAt(userObj) {
             if (!userObj) return null;
             const raw = userObj.plan_expires_at || userObj.planExpiresAt || null;
@@ -343,6 +384,7 @@
                         clearInterval(_planCountdownTimer);
                         _planCountdownTimer = null;
                     }
+                    applyVpnAccessLock();
                 } else {
                     label.className = left < 3600000
                         ? 'text-xs text-amber-300 font-semibold tabular-nums'
@@ -417,7 +459,11 @@
                         <p class="text-[11px] text-slate-500 mt-1" id="planExpireExact"></p>
                     </div>`;
                 startPlanCountdown();
-                refreshPlanExpiryFromDb().then(() => startPlanCountdown());
+                applyVpnAccessLock();
+                refreshPlanExpiryFromDb().then(() => {
+                    startPlanCountdown();
+                    applyVpnAccessLock();
+                });
             } else {
                 document.getElementById('statDevices').textContent = '0 / 0 เครื่อง';
                 subBox.innerHTML = `
@@ -428,10 +474,11 @@
                             เลือกซื้อแพ็กเกจเลย
                         </a>
                     </div>`;
+                applyVpnAccessLock();
             }
 
             // Recent history
-            const history = JSON.parse(localStorage.getItem('svpn_history') || '[]').slice(0, 3);
+            const history = (typeof getHistoryItems === 'function' ? getHistoryItems(3) : (JSON.parse(localStorage.getItem('svpn_history') || '[]') || []).slice(0, 3));
             const histBox = document.getElementById('recentHistoryBox');
             histBox.innerHTML = history.length ? history.map(h => `
                 <div class="flex items-center justify-between p-3 rounded-xl bg-[#070b14] border border-slate-800/80">
@@ -449,7 +496,7 @@
 
 
         function refreshDashboardRecentHistory() {
-            const history = JSON.parse(localStorage.getItem('svpn_history') || '[]').slice(0, 3);
+            const history = (typeof getHistoryItems === 'function' ? getHistoryItems(3) : (JSON.parse(localStorage.getItem('svpn_history') || '[]') || []).slice(0, 3));
             const histBox = document.getElementById('recentHistoryBox');
             if (!histBox) return;
             histBox.innerHTML = history.length ? history.map(h => `
@@ -619,6 +666,10 @@ Payload     : CONNECT ${srv.host}:2222 HTTP/1.1[crlf]Host: ${bugVal}[crlf]X-Onli
 
         
         function toggleConfigQr() {
+            if (!hasActivePlan(user)) {
+                alert('แพ็กเกจหมดอายุหรือยังไม่มีแพ็กเกจ ไม่สามารถแสดง QR Config ได้');
+                return;
+            }
             const box = document.getElementById('dashQrBox');
             const canvas = document.getElementById('dashQrCanvas');
             const hint = document.getElementById('dashQrHint');
@@ -643,6 +694,10 @@ Payload     : CONNECT ${srv.host}:2222 HTTP/1.1[crlf]Host: ${bugVal}[crlf]X-Onli
         }
 
         function copyVpnConfig() {
+            if (!hasActivePlan(user)) {
+                alert('แพ็กเกจหมดอายุหรือยังไม่มีแพ็กเกจ ไม่สามารถคัดลอก Config ได้');
+                return;
+            }
             const text = document.getElementById('vpnConfigCode').textContent;
             navigator.clipboard.writeText(text).then(() => {
                 if (window.playUiSound) playUiSound('soft');
@@ -653,8 +708,8 @@ Payload     : CONNECT ${srv.host}:2222 HTTP/1.1[crlf]Host: ${bugVal}[crlf]X-Onli
         }
 
         function downloadVpnConfig() {
-            if (!user || !user.plan) {
-                alert('กรุณาสั่งซื้อแพ็กเกจก่อนดาวน์โหลดไฟล์ Config');
+            if (!hasActivePlan(user)) {
+                alert('แพ็กเกจหมดอายุหรือยังไม่มีแพ็กเกจ กรุณาซื้อ/ต่ออายุก่อนดาวน์โหลด Config');
                 window.location.href = 'packages.html';
                 return;
             }
