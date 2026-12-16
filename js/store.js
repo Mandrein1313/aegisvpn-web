@@ -469,7 +469,11 @@ async function redeemPromoCodeUnified(rawCodeInput, currentUserObj = null) {
                 p_code: rawCode,
                 p_email: userEmail
             });
-            if (!error && data) {
+            if (error) {
+                console.error('[redeem_promo_code]', error);
+                return { ok: false, message: error.message || 'เรียกใช้โค้ดไม่สำเร็จ' };
+            }
+            if (data) {
                 if (!data.ok) {
                     return { ok: false, message: data.message || 'ไม่สามารถใช้โค้ดนี้ได้' };
                 }
@@ -494,7 +498,7 @@ async function redeemPromoCodeUnified(rawCodeInput, currentUserObj = null) {
     }
 
     if (sb) {
-        return { ok: false, message: 'ไม่สามารถตรวจสอบโค้ดกับฐานข้อมูลได้ จึงยังไม่เพิ่มเครดิต กรุณาลองใหม่ภายหลัง' };
+        return { ok: false, message: 'ไม่ได้รับผลจากเซิร์ฟเวอร์ กรุณารีเฟรชหน้าแล้วลองใหม่' };
     }
 
     return { ok: false, message: 'ระบบเครดิตต้องเชื่อมต่อฐานข้อมูล Supabase จึงจะใช้โค้ดได้ ขณะนี้ยังไม่เพิ่มเครดิต' };
